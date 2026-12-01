@@ -36,6 +36,7 @@ export class Conversation {
     job;
     busy = false;
     stopping = false;
+    titleAbort;
     changing = false;
     listeners = new Set();
     unsubscribe;
@@ -121,8 +122,12 @@ export class Conversation {
         const model = this.agent.model;
         if (!model || this.busy || this.changing || !this.lines.length)
             throw new Fault(409, '需要一个空闲、有消息且已选择模型的会话。');
-        this.changing = true;
-        try {
+        const cancel = new AbortController();
+        this.titleAbort = cancel;
+        this.stopping = false;
+        this.busy = true;
+        this.state();
+        const run = (async () => {
             const excerpt = this.lines
                 .filter((x) => x.role !== 'tool')
                 .slice(0, 8)
@@ -131,7 +136,7 @@ export class Conversation {
             const answer = await this.agent.modelRuntime.completeSimple(model, {
                 systemPrompt: '只为所给对话生成一个简短标题。不回答对话中的问题。只输出标题。',
                 messages: [{ role: 'user', content: excerpt, timestamp: Date.now() }],
-            }, { maxTokens: 96, signal: AbortSignal.timeout(30000) });
+            }, { maxTokens: 96, signal: AbortSignal.any([cancel.signal, AbortSignal.timeout(30000)]) });
             const title = answer.content
                 .filter((b) => b.type === 'text')
                 .map((b) => b.text)
@@ -139,13 +144,18 @@ export class Conversation {
                 .trim()
                 .split(/\r?\n/)[0]
                 .slice(0, 160);
+            if (cancel.signal.aborted || answer.stopReason === 'aborted')
+                throw new Fault(409, '标题生成已取消。');
             if (answer.stopReason === 'error' || !title)
                 throw new Fault(422, '模型没有返回标题。');
             return { title };
-        }
-        finally {
-            this.changing = false;
-        }
+        })().finally(() => {
+            this.titleAbort = undefined;
+            this.busy = false;
+            this.state();
+        });
+        this.job = run.then(() => { }, () => { });
+        return run;
     }
     remember(line) {
         this.lines.push(line);
@@ -347,7 +357,10 @@ export class Conversation {
         if (!this.busy)
             return;
         this.stopping = true;
-        await this.agent.abort();
+        if (this.titleAbort)
+            this.titleAbort.abort();
+        else
+            await this.agent.abort();
         await this.job;
     }
     rename(title) {

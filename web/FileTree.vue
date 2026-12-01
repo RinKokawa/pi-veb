@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onUnmounted, ref, shallowRef, watch } from 'vue';
 import {
   ChevronDown,
   ChevronRight,
@@ -29,10 +29,19 @@ const target = ref(''),
   name = ref(''),
   sending = ref(false),
   pick = ref<HTMLInputElement>();
-async function add(file?: File) {
+const upload = shallowRef<{ file: File; dir: string } | null>(null);
+function stageUpload(file: File) {
+  if (!props.writable) return;
+  adding.value = false;
+  open.value = true;
+  upload.value = { file, dir: target.value };
+  if (pick.value) pick.value.value = '';
+}
+onUnmounted(() => generation++);
+async function add(file?: File, dir = target.value) {
   if (sending.value || !props.writable) return;
-  const dir = target.value,
-    root = props.root;
+  const root = props.root,
+    ticket = generation;
   error.value = '';
   sending.value = true;
   try {
@@ -46,14 +55,16 @@ async function add(file?: File) {
         r.readAsDataURL(file);
       });
     }
-    if (props.root !== root) return;
+    // FileReader is asynchronous. Never submit its bytes under a newly selected project.
+    if (props.root !== root || generation !== ticket) return;
     await api('files/entries', 'POST', {
       kind: file ? 'upload' : 'folder',
       dir,
       name: file?.name ?? name.value,
       data,
     });
-    if (props.root !== root) return;
+    if (props.root !== root || generation !== ticket) return;
+    upload.value = null;
     name.value = '';
     adding.value = false;
     open.value = true;
@@ -80,6 +91,7 @@ function refresh() {
   error.value = '';
   cache.value = {};
   target.value = '';
+  upload.value = null;
   adding.value = false;
   expanded.value.clear();
   if (props.root) void read('');
@@ -117,6 +129,7 @@ const entries = computed(() => {
 });
 async function choose(item: FileItem) {
   if (!item.directory) {
+    target.value = item.path.split('/').slice(0, -1).join('/');
     emit('open', item.path);
     return;
   }
@@ -135,7 +148,7 @@ async function choose(item: FileItem) {
     <div class="tree-head">
       <button class="grow" :aria-expanded="open" @click="open = !open">
         <component :is="open ? ChevronDown : ChevronRight" />文件</button
-      ><input ref="pick" type="file" hidden @change="pick?.files?.[0] && add(pick.files[0])" /><button
+      ><input ref="pick" type="file" hidden @change="pick?.files?.[0] && stageUpload(pick.files[0])" /><button
         :disabled="!writable || sending"
         :title="writable ? '上传至 ' + (target || '项目根目录') : '上传仅限 --coding 实例'"
         aria-label="上传文件"
@@ -148,6 +161,7 @@ async function choose(item: FileItem) {
         aria-label="新建文件夹"
         @click="
           adding = !adding;
+          upload = null;
           open = true;
         "
       >
@@ -167,6 +181,13 @@ async function choose(item: FileItem) {
       </button>
     </div>
     <div v-if="open" class="tree-body">
+      <div v-if="upload" class="mkdir-form">
+        <small>上传 {{ upload.file.name }} 到 {{ upload.dir || '项目根目录' }}，不会覆盖同名文件。</small>
+        <div>
+          <button :disabled="sending" @click="add(upload.file, upload.dir)">确认上传</button
+          ><button :disabled="sending" @click="upload = null">取消</button>
+        </div>
+      </div>
       <form v-if="adding" class="mkdir-form" @submit.prevent="add()">
         <label
           >在 {{ target || '项目根目录' }} 新建<input

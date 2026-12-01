@@ -135,6 +135,7 @@ watch(
 );
 const tag = crypto.randomUUID();
 let depth = 0;
+let afterBack: (() => void) | undefined;
 function remember() {
   if (!phone.value) return;
   depth++;
@@ -171,15 +172,31 @@ function pop(e: PopStateEvent) {
     sel.value = s.sel;
   } else if (depth) {
     depth = 0;
+    const act = afterBack;
+    afterBack = undefined;
     emit('close');
+    act?.();
   }
 }
-function close() {
+// Finish unwinding the phone's drill-down before an action changes the session URL.
+function leave(act: () => void) {
+  if (afterBack) return;
   if (depth && history.state?.deskSettings?.tag === tag) {
+    afterBack = act;
     history.go(-depth);
-    depth = 0;
+    return;
   }
   emit('close');
+  act();
+}
+function close() {
+  leave(() => {});
+}
+function useModel(key: string) {
+  leave(() => emit('model', key));
+}
+function useExcerpt(text: string) {
+  leave(() => emit('insert', text));
 }
 function size() {
   phone.value = media.matches;
@@ -390,7 +407,7 @@ onUnmounted(() => {
                 <dt>Pi 默认模型</dt>
                 <dd>{{ model.key === defaultKey ? '是' : '否' }}</dd>
               </dl>
-              <button class="accent" :disabled="busy || native" @click="emit('model', model.key)">
+              <button class="accent" :disabled="busy || native" @click="useModel(model.key)">
                 {{ model.key === props.model ? '重新选择此模型' : '在会话中使用' }}
               </button>
               <p v-if="native || busy" class="muted">只读记录或正在运行的会话不能切换模型。</p></template
@@ -403,7 +420,7 @@ onUnmounted(() => {
                 ><MarkdownBody v-else :text="doc || '无正文。'" /><button
                   v-if="doc && !native"
                   class="accent"
-                  @click="emit('insert', `[${label}：${resource.name}]\n${doc.slice(0, 6000)}\n`)"
+                  @click="useExcerpt(`[${label}：${resource.name}]\n${doc.slice(0, 6000)}\n`)"
                 >
                   将摘录插入草稿
                 </button></template

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { strToU8, zipSync } from 'fflate';
@@ -115,6 +115,41 @@ test(
     await button(dialog, '常规').waitFor();
     await button(dialog, '关闭面板').click();
     await dialog.waitFor({ state: 'hidden' });
+    assert.deepEqual(errors, []);
+  },
+);
+test(
+  'coding workspace confirms the destination before storing an upload; phone model selection leaves no stale session URL',
+  { timeout: 60000 },
+  async (t) => {
+    const { f, page, errors, go } = await setup(t, { mode: 'coding' });
+    await go();
+    const nav = page.getByRole('complementary', { name: '项目导航' });
+    await button(nav, '新建文件夹').click();
+    await nav.getByRole('textbox', { name: '文件夹名' }).fill('notes');
+    await button(nav, '创建文件夹').click();
+    await button(nav, 'notes').click();
+    await nav
+      .locator('input[type=file]')
+      .setInputFiles({ name: 'hello.txt', mimeType: 'text/plain', buffer: Buffer.from('new text') });
+    await button(nav, '确认上传').waitFor();
+    await assert.rejects(readFile(join(f.cwd, 'notes/hello.txt')), { code: 'ENOENT' });
+    await button(nav, '确认上传').click();
+    await button(nav, 'hello.txt').waitFor();
+    assert.equal(await readFile(join(f.cwd, 'notes/hello.txt'), 'utf8'), 'new text');
+    await page.setViewportSize({ width: 390, height: 800 });
+    await button(page, '显示侧边栏').click();
+    await button(nav, '模型').click();
+    const d = page.getByRole('dialog', { name: '设置' });
+    await d.getByRole('textbox', { name: '筛选模型' }).fill('desk-test');
+    await d.locator('.config-list button').first().click();
+    await button(d, '在会话中使用').click();
+    await d.waitFor({ state: 'hidden' });
+    await page.waitForFunction(
+      () => new URL(location.href).searchParams.has('session') && !history.state?.deskSettings,
+    );
+    await page.reload();
+    await page.getByRole('heading', { name: '新会话', exact: true }).waitFor();
     assert.deepEqual(errors, []);
   },
 );

@@ -191,7 +191,7 @@ export function useDesk() {
       creating.value = false;
     }
   }
-  async function send(text: string, images: ImageInput[]) {
+  async function send(text: string, images: ImageInput[], moved?: (scope: string) => void) {
     if (sending.value || native.value || connection.value || session.value?.busy || !text.trim())
       return false;
     sending.value = true;
@@ -204,12 +204,18 @@ export function useDesk() {
         key = await create();
         if (!key) return false;
         draft.value = previous;
-      }
-      await api(`sessions/${key}/messages`, 'POST', { text, images });
-      if (id.value === key && draft.value === previous) draft.value = '';
-      if (oldKey !== draftKey.value) {
+        moved?.(draftKey.value);
         try {
-          sessionStorage.removeItem(oldKey);
+          if (sessionStorage.getItem(oldKey) === previous) sessionStorage.removeItem(oldKey);
+        } catch {}
+      }
+      const sentScope = draftKey.value;
+      await api(`sessions/${key}/messages`, 'POST', { text, images });
+      if (draftKey.value === sentScope) {
+        if (draft.value === previous) draft.value = '';
+      } else {
+        try {
+          if (sessionStorage.getItem(sentScope) === previous) sessionStorage.removeItem(sentScope);
         } catch {}
       }
       return true;

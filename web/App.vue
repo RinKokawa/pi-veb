@@ -104,7 +104,10 @@ function insert(value: string) {
     return;
   }
   draft.value += (draft.value ? ' ' : '') + value;
-  if (compactLayout.matches) fileOpen.value = false;
+  if (compactLayout.matches) {
+    fileOpen.value = false;
+    side.value = false;
+  }
   closePanel();
   nextTick(() => composer.value?.focus());
 }
@@ -180,6 +183,10 @@ async function show(which: string, el?: HTMLElement) {
     native.value
   ) {
     notice.value = 'Pi 原记录只读。请先在 Desk 副本中继续。';
+    return;
+  }
+  if (which.startsWith('pick:') && session.value?.busy) {
+    notice.value = '请等待当前会话操作结束后再更改设置。';
     return;
   }
   if (['system', 'tools', 'pick:thinking'].includes(which) && !id.value && !(await ensureSession())) return;

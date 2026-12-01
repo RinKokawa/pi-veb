@@ -13,7 +13,7 @@ const props = defineProps<{
   waiting: boolean;
   scopePending: boolean;
   modifier: boolean;
-  submit: (text: string, images: ImageInput[]) => Promise<boolean>;
+  submit: (text: string, images: ImageInput[], moved: (scope: string) => void) => Promise<boolean>;
 }>();
 const text = defineModel<string>({ required: true });
 const emit = defineEmits<{
@@ -133,14 +133,18 @@ async function send() {
     emit('error', '消息与文本附件合计最多 32000 字。');
     return;
   }
-  if (
-    await props.submit(
-      message,
-      items.flatMap((a) => (a.image ? [a.image] : [])),
-    )
-  )
-    delete buckets.value[key];
-  else if (key !== props.scope && items.length && !attached.value.length) buckets.value[props.scope] = items;
+  let sentScope = key;
+  const ok = await props.submit(
+    message,
+    items.flatMap((a) => (a.image ? [a.image] : [])),
+    (scope) => {
+      moveAttachments(key, scope);
+      sentScope = scope;
+    },
+  );
+  // A delayed response belongs to the originating draft, not whichever tab is now selected.
+  if (ok && buckets.value[sentScope])
+    buckets.value[sentScope] = buckets.value[sentScope].filter((a) => !items.includes(a));
 }
 function onKey(e: KeyboardEvent) {
   if (
@@ -162,15 +166,13 @@ function resize() {
   }
 }
 watch(text, resize, { flush: 'post' });
-defineExpose({
-  focus: () => textarea.value?.focus(),
-  moveAttachments: (from: string, to: string) => {
-    if (from !== to && buckets.value[from]?.length && !buckets.value[to]?.length) {
-      buckets.value[to] = buckets.value[from];
-      delete buckets.value[from];
-    }
-  },
-});
+function moveAttachments(from: string, to: string) {
+  if (from !== to && buckets.value[from]?.length && !buckets.value[to]?.length) {
+    buckets.value[to] = buckets.value[from];
+    delete buckets.value[from];
+  }
+}
+defineExpose({ focus: () => textarea.value?.focus(), moveAttachments });
 </script>
 <template>
   <div class="composer" :aria-busy="scopePending">
