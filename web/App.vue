@@ -1,11 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import {
-  BookOpen,
-  FolderOpen,
-  Plus,
-  Settings,
-  Ellipsis,
+  PanelLeft,
+  PanelRight,
   History,
   Pencil,
   FileText,
@@ -21,8 +18,8 @@ import {
   ArrowDown,
   Check,
 } from '@lucide/vue';
-import ProjectIndex from './ProjectIndex.vue';
-import NotebookPage from './NotebookPage.vue';
+import { version as deskVersion } from '../package.json';
+import Sidebar from './Sidebar.vue';
 import Composer from './Composer.vue';
 import Sheet from './Sheet.vue';
 import MarkdownBody from './MarkdownBody.vue';
@@ -57,38 +54,22 @@ const {
 } = useDesk();
 const rootName = computed(() => catalog.value?.workspace.split(/[\\/]/).filter(Boolean).at(-1) || '当前项目');
 const compactLayout = matchMedia('(max-width: 860px)');
-type IndexPage = 'sessions' | 'files';
-const indexPage = ref<IndexPage>('sessions');
-const inspector = ref<'index' | 'preview' | null>(null);
-const projectIndex = ref<InstanceType<typeof ProjectIndex>>();
-const sessionsButton = ref<HTMLButtonElement>(),
-  filesButton = ref<HTMLButtonElement>();
-function openIndex(page: IndexPage, toggle = false) {
-  const close = toggle && inspector.value === 'index' && indexPage.value === page;
-  indexPage.value = page;
-  inspector.value = close ? null : 'index';
-}
-function dismissInspector() {
-  const target = inspector.value === 'preview' || indexPage.value === 'files' ? filesButton : sessionsButton;
-  inspector.value = null;
-  nextTick(() => target.value?.focus());
-}
-function homePage() {
-  select('');
-  inspector.value = null;
-}
-const fileWide = ref(false),
+const side = ref(!compactLayout.matches);
+const sidebar = ref<InstanceType<typeof Sidebar>>();
+const fileOpen = ref(false),
+  fileWide = ref(false),
   filePath = ref(''),
   tabs = ref<string[]>([]);
 const showFile = (p: string) => {
   if (!tabs.value.includes(p)) tabs.value.push(p);
   filePath.value = p;
-  inspector.value = 'preview';
+  fileOpen.value = true;
+  if (compactLayout.matches) side.value = false;
 };
 function closeFile(p: string) {
   tabs.value = tabs.value.filter((s) => s !== p);
   if (filePath.value === p) filePath.value = tabs.value.at(-1) || '';
-  if (!filePath.value) openIndex('files');
+  if (!filePath.value) fileOpen.value = false;
 }
 function fileMention(p: string) {
   if (native.value) {
@@ -96,20 +77,21 @@ function fileMention(p: string) {
     return;
   }
   draft.value += (draft.value ? ' ' : '') + '@' + p + ' ';
-  if (compactLayout.matches) inspector.value = null;
+  if (compactLayout.matches) fileOpen.value = false;
 }
 function choose(s: string) {
   select(s);
-  if (compactLayout.matches) inspector.value = null;
+  if (compactLayout.matches) side.value = false;
 }
 async function newSession() {
-  if (await create()) inspector.value = null;
+  if (await create()) {
+    if (compactLayout.matches) side.value = false;
+  }
 }
 watch(project, () => {
-  indexPage.value = 'sessions';
   tabs.value = [];
   filePath.value = '';
-  inspector.value = null;
+  fileOpen.value = false;
 });
 const panel = ref(''),
   loading = ref(false),
@@ -330,12 +312,6 @@ function bottom() {
 watch(id, () => {
   follow.value = true;
 });
-watch(inspector, async (next) => {
-  if (!next && compactLayout.matches && follow.value) {
-    await nextTick();
-    bottom();
-  }
-});
 watch(
   () => [messages.value.length, session.value?.partial],
   async () => {
@@ -359,152 +335,115 @@ function key(e: KeyboardEvent) {
   if (panel.value) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
-    openIndex('sessions');
-    nextTick(() => projectIndex.value?.startSearch());
-  } else if (e.key === 'Escape' && inspector.value) dismissInspector();
+    side.value = true;
+    nextTick(() => sidebar.value?.startSearch());
+  } else if (e.key === 'Escape' && compactLayout.matches) {
+    side.value = false;
+    fileOpen.value = false;
+  }
+}
+function layout(e: MediaQueryListEvent) {
+  side.value = !e.matches;
 }
 onMounted(() => {
   window.addEventListener('keydown', key);
+  compactLayout.addEventListener('change', layout);
 });
 onUnmounted(() => {
   window.removeEventListener('keydown', key);
+  compactLayout.removeEventListener('change', layout);
 });
 </script>
 <template>
-  <div
-    class="desk"
-    :class="{
-      'with-inspector': inspector,
-      'wide-chat': wide,
-      'wide-file': fileWide && inspector === 'preview',
-    }"
-  >
-    <header class="masthead">
-      <button class="brand" aria-label="返回手记首页" title="返回手记首页" @click="homePage">
-        <img src="/favicon.svg" alt="" /><b>Pi Vue Desk</b>
-      </button>
-      <nav class="desk-nav" aria-label="工作区导航">
-        <button
-          ref="sessionsButton"
-          aria-controls="project-index"
-          :aria-expanded="inspector === 'index' && indexPage === 'sessions'"
-          @click="openIndex('sessions', true)"
-        >
-          <BookOpen />会话索引
+  <div class="desk" :class="{ 'has-side': side, 'wide-chat': wide, 'wide-file': fileWide && fileOpen }">
+    <button v-if="side" class="scrim" aria-label="收起导航" @click="side = false"></button>
+    <Sidebar
+      v-if="side"
+      :key="project"
+      ref="sidebar"
+      :root="catalog?.workspace || ''"
+      :rows="rows"
+      :id="id"
+      :file="filePath"
+      :creating="creating"
+      @panel="show"
+      @file="showFile"
+      @select="choose"
+      @create="newSession"
+      @close="side = false"
+    />
+    <main>
+      <header class="topbar">
+        <button class="square" :aria-label="side ? '隐藏侧边栏' : '显示侧边栏'" @click="side = !side">
+          <PanelLeft />
         </button>
-        <button
-          ref="filesButton"
-          aria-controls="project-index"
-          :aria-expanded="inspector === 'index' && indexPage === 'files'"
-          @click="openIndex('files', true)"
-        >
-          <FolderOpen />项目文件
-        </button>
-        <button
-          v-if="tabs.length"
-          :aria-expanded="inspector === 'preview'"
-          @click="inspector = inspector === 'preview' ? null : 'preview'"
-        >
-          <FileText />文件预览
-        </button>
-      </nav>
-      <div class="mast-actions">
-        <button
-          class="project-switch"
-          aria-label="切换项目"
-          :title="catalog?.workspace"
-          @click="show('projects')"
-        >
-          <Folder /><span class="ell">{{ rootName }}</span
-          ><ChevronDown />
-        </button>
-        <button class="icon settings" aria-label="设置" title="设置" @click="show('settings')">
-          <Settings />
-        </button>
-        <button class="new-page" aria-label="新建会话" :disabled="!catalog || creating" @click="newSession">
-          <Plus />新建
-        </button>
-      </div>
-    </header>
-    <div v-if="notice" class="notice" role="status">
-      {{ notice }}<button aria-label="关闭提示" @click="notice = ''"><X /></button>
-    </div>
-    <div class="desk-body">
-      <main class="desk-main">
-        <small v-if="connection" class="status">{{ connection }}</small>
-        <header v-if="!welcome" class="reading-head">
-          <div class="reading-title">
-            <p class="kicker">FIELD LOG <span>/</span> {{ native ? 'PI 历史' : '对话手记' }}</p>
-            <h1 class="ell" :title="title">{{ title }}</h1>
-          </div>
-          <div class="reading-actions">
-            <button
-              aria-label="完整历史"
-              title="完整历史"
-              :disabled="!messages.length"
-              @click="show('history')"
-            >
-              <History /><span>完整历史</span></button
-            ><button aria-label="会话操作" title="会话操作" @click="show('actions')">
-              <Ellipsis /><span>会话操作</span>
-            </button>
-          </div>
-        </header>
-        <section v-if="!welcome" ref="stream" class="transcript" aria-label="聊天记录" @scroll="track">
-          <div class="chat-column">
-            <p v-if="clipped" class="status">大记录：以下仅是最近片段，不代表完整活动分支。</p>
-            <article v-for="(m, i) in messages" :id="'msg-' + i" :key="i" :class="['message', m.role]">
-              <span class="entry-no" aria-hidden="true">{{ String(i + 1).padStart(2, '0') }}</span>
-              <div class="entry-body">
-                <div class="byline">
-                  <strong>{{ { user: '你', assistant: 'Pi', tool: '工具' }[m.role] }}</strong
-                  ><time>{{ stamp(m.at) }}</time>
-                </div>
-                <details v-if="m.role === 'tool'">
-                  <summary><Wrench />{{ m.text.split('\n', 1)[0] }}</summary>
-                  <pre>{{ m.text }}</pre>
-                </details>
-                <div v-else-if="m.role === 'user'" class="user-text">{{ m.text }}</div>
-                <MarkdownBody v-else :text="m.text" />
-                <div class="msg-foot">
-                  <button title="复制消息" aria-label="复制消息" @click="copy(m.text)"><Copy />复制</button
-                  ><button
-                    v-if="!native"
-                    title="从此条创建独立副本"
-                    :disabled="!!session?.busy || creating"
-                    @click="create(id, i)"
-                  >
-                    <GitFork />从此分叉
-                  </button>
-                </div>
-              </div>
-            </article>
-            <article v-if="session?.busy" class="message assistant live">
-              <span class="entry-no" aria-hidden="true">{{
-                String(messages.length + 1).padStart(2, '0')
-              }}</span>
-              <div class="entry-body">
-                <div class="byline"><strong>Pi</strong><small>生成中…</small></div>
-                <MarkdownBody :text="session.partial || '…'" />
-              </div>
-            </article>
-          </div>
-        </section>
-        <div v-if="!follow && !welcome" class="to-bottom">
-          <button @click="bottom"><ArrowDown /> 回到最新</button>
+        <div class="bar-actions">
+          <button :disabled="!messages.length" @click="show('history')"><History />完整历史</button
+          ><button :disabled="!id || native" aria-label="重命名" @click="show('rename')">
+            <Pencil />标题</button
+          ><button :disabled="!session" @click="show('actions')"><GitFork />会话</button
+          ><button title="系统提示词" @click="show('system')"><FileText />系统</button
+          ><button title="工具定义" @click="show('tools')"><Wrench />工具</button>
         </div>
-        <NotebookPage
-          :welcome="welcome"
-          :title="title"
-          :id="id"
-          :mode="catalog?.mode"
-          :rows="rows"
-          @select="choose"
-          @index="openIndex('sessions')"
-          @files="openIndex('files')"
-          @changes="show('changes')"
-          @actions="show('actions')"
+        <span class="spacer" /><button
+          title="会话信息"
+          aria-label="会话信息"
+          :disabled="!id || native"
+          @click="show('info')"
         >
+          <InfoIcon /></button
+        ><button class="square" title="显示文件面板" aria-label="显示文件面板" @click="fileOpen = !fileOpen">
+          <PanelRight />
+        </button>
+      </header>
+      <h1 class="sr">{{ id ? title : '工作台' }}</h1>
+      <div v-if="notice" class="notice" role="status">
+        {{ notice }}<button aria-label="关闭提示" @click="notice = ''"><X /></button>
+      </div>
+      <small v-if="connection" class="status">{{ connection }}</small>
+      <section v-if="!welcome" ref="stream" class="transcript" aria-label="聊天记录" @scroll="track">
+        <div class="chat-column">
+          <p v-if="clipped" class="status">大记录：以下仅是最近片段，不代表完整活动分支。</p>
+          <article v-for="(m, i) in messages" :id="'msg-' + i" :key="i" :class="['message', m.role]">
+            <details v-if="m.role === 'tool'">
+              <summary><Wrench />{{ m.text.split('\n', 1)[0] }}</summary>
+              <pre>{{ m.text }}</pre>
+            </details>
+            <div v-else-if="m.role === 'user'" class="user-bubble">{{ m.text }}</div>
+            <MarkdownBody v-else :text="m.text" />
+            <div class="msg-foot">
+              <time>{{ stamp(m.at) }}</time
+              ><button title="复制消息" aria-label="复制消息" @click="copy(m.text)"><Copy />复制</button
+              ><button
+                v-if="!native"
+                title="从此条创建独立副本"
+                :disabled="!!session?.busy || creating"
+                @click="create(id, i)"
+              >
+                <GitFork />从此分叉
+              </button>
+            </div>
+          </article>
+          <article v-if="session?.busy" class="message assistant live">
+            <MarkdownBody :text="session.partial || '…'" /><small>Pi · 生成中</small>
+          </article>
+        </div>
+      </section>
+      <div v-if="!follow && !welcome" class="to-bottom">
+        <button @click="bottom"><ArrowDown /> 回到最新</button>
+      </div>
+      <section class="stage" :class="{ welcome }">
+        <div class="compose-column">
+          <template v-if="welcome"
+            ><div class="identity">
+              <img src="/favicon.svg" alt="" />
+              <div>
+                <b>Pi Vue Desk</b><small>web v{{ deskVersion }} · Pi SDK</small>
+              </div>
+            </div>
+            <button class="workspace-chip" :title="catalog?.workspace" @click="show('projects')">
+              <Folder />{{ rootName }}<ChevronDown /></button
+          ></template>
           <p v-if="session?.error" class="status" role="alert">{{ session.error }}</p>
           <template v-if="native"
             ><div class="native-bar">
@@ -531,36 +470,21 @@ onUnmounted(() => {
             @stop="stop"
             @error="notice = $event"
           />
-        </NotebookPage>
-      </main>
-      <ProjectIndex
-        v-show="inspector === 'index'"
-        :key="project"
-        ref="projectIndex"
-        :page="indexPage"
-        :root="catalog?.workspace || ''"
-        :rows="rows"
-        :id="id"
-        :file="filePath"
-        @panel="show"
-        @file="showFile"
-        @select="choose"
-        @close="dismissInspector"
-      />
-      <FilePane
-        v-if="inspector === 'preview'"
-        :path="filePath"
-        :tabs="tabs"
-        :root="catalog?.workspace || ''"
-        :wide="fileWide"
-        @select="showFile"
-        @remove="closeFile"
-        @wide="fileWide = !fileWide"
-        @close="dismissInspector"
-        @browse="openIndex('files')"
-        @mention="fileMention"
-      />
-    </div>
+        </div>
+      </section>
+    </main>
+    <FilePane
+      v-if="fileOpen"
+      :path="filePath"
+      :tabs="tabs"
+      :root="catalog?.workspace || ''"
+      :wide="fileWide"
+      @select="showFile"
+      @remove="closeFile"
+      @wide="fileWide = !fileWide"
+      @close="fileOpen = false"
+      @mention="fileMention"
+    />
     <Sheet v-if="panel" :key="panel" :title="panelNames[panel] || panel" @close="closePanel"
       ><p v-if="loading">读取中…</p>
       <p v-else-if="panelError" class="status" role="alert">{{ panelError }}</p>
@@ -692,12 +616,8 @@ onUnmounted(() => {
           确认压缩
         </button></template
       >
-      <template v-else-if="panel === 'actions'">
-        <button class="choice" :disabled="!id || native" @click="show('rename')"><Pencil />重命名</button>
-        <button class="choice" :disabled="!id || native" @click="show('info')"><InfoIcon />会话信息</button>
-        <button class="choice" :disabled="native" @click="show('system')"><FileText />系统提示词</button>
-        <button class="choice" :disabled="native" @click="show('tools')"><Wrench />工具定义</button>
-        <button
+      <template v-else-if="panel === 'actions'"
+        ><button
           class="choice"
           @click="
             openTab();

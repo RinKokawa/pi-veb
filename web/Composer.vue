@@ -179,42 +179,41 @@ watch(text, resize, { flush: 'post' });
           rows="1"
           maxlength="32000"
           :readonly="scopePending"
-          :placeholder="scopePending ? '正在准备新会话…' : '写下你的问题…'"
+          :placeholder="scopePending ? '正在准备新会话…' : '消息…输入 / 使用命令，输入 @ 查找文件'"
           @keydown="onKey"
-        />
-      </div>
-      <div class="composer-tools">
-        <input ref="picker" type="file" hidden multiple @change="attach(picker?.files ?? null)" /><button
-          title="附加图片或文本"
-          aria-label="附加文件"
-          :disabled="scopePending"
-          @click="picker?.click()"
-        >
-          <ImagePlus /></button
-        ><button
-          class="model-button ell"
-          :title="model || '选择模型'"
-          aria-label="选择模型"
-          @click="emit('panel', 'models')"
-        >
-          <Cpu /><span class="ell">{{ model?.split('/').slice(1).join('/') || '选择模型' }}</span></button
-        ><span class="spacer" /><button
-          title="更改推理级别"
-          aria-label="更改推理级别"
-          @click="emit('panel', 'thinking')"
-        >
-          <Lightbulb /><span class="tool-label">{{ thinking || 'auto' }}</span></button
-        ><button title="更改工具预设" aria-label="更改工具预设" @click="emit('panel', 'tools')">
-          <Wrench /><span class="tool-label">{{ preset === 'configured' ? '工具' : preset }}</span></button
-        ><button title="压缩上下文" aria-label="压缩上下文" @click="emit('panel', 'compact')">
-          <Minimize2 /><span class="tool-label">压缩</span>
-        </button>
-        <button v-if="busy" class="send stop" aria-label="停止生成" @click="emit('stop')">
+        /><button v-if="busy" class="send stop" aria-label="停止生成" @click="emit('stop')">
           <Square />停止</button
         ><button v-else class="send" :disabled="!allowed" aria-label="发送" @click="send">
-          发送<ArrowRight />
+          <ArrowRight />发送
         </button>
       </div>
+    </div>
+    <div class="composer-tools">
+      <input ref="picker" type="file" hidden multiple @change="attach(picker?.files ?? null)" /><button
+        title="附加图片或文本"
+        aria-label="附加文件"
+        :disabled="scopePending"
+        @click="picker?.click()"
+      >
+        <ImagePlus /></button
+      ><button
+        class="model-button ell"
+        :title="model || '选择模型'"
+        aria-label="选择模型"
+        @click="emit('panel', 'models')"
+      >
+        <Cpu /><span class="ell">{{ model?.split('/').slice(1).join('/') || '选择模型' }}</span></button
+      ><span class="spacer" /><button
+        title="更改推理级别"
+        aria-label="更改推理级别"
+        @click="emit('panel', 'thinking')"
+      >
+        <Lightbulb />{{ thinking || 'auto' }}</button
+      ><button title="更改工具预设" aria-label="更改工具预设" @click="emit('panel', 'tools')">
+        <Wrench />{{ preset }}</button
+      ><button title="压缩上下文" aria-label="压缩上下文" @click="emit('panel', 'compact')">
+        <Minimize2 />压缩
+      </button>
     </div>
   </div>
 </template>

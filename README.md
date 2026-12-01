@@ -40,12 +40,10 @@ npm start -- --cwd "/path/to/your/project"
 
 ## 使用体验
 
-新版实机截图（CI 示例项目，不含真实会话）：[桌面首页](https://github.com/RinKokawa/pi-vue-desk/blob/main/docs/images/field-notes-home.png) · [手机布局](https://github.com/RinKokawa/pi-vue-desk/blob/main/docs/images/field-notes-mobile.png)。
-
-- **项目手记**：首页把草稿和最近会话并排展示；聊天页改用同一阅读方向的编号记录。顶部「会话索引」「项目文件」按需打开右侧目录；按 `Ctrl/⌘ + K` 直接搜索会话。点击左上角书册返回首页，不中止正在生成的会话。
-- 小屏上索引、预览和书写区分开显示，给阅读留出整屏。支持浅色、深色、跟随系统和宽版对话。
+- 桌面使用紧凑工作台：左侧 260 px 侧栏上半区切换会话、下半区浏览文件；36 px 顶栏直接提供历史、重命名和会话操作。`Ctrl/⌘ + K` 搜索会话。
+- 空白会话的输入框居中，开始对话后固定到底部；用户消息靠右，Pi 回复使用 Markdown。支持浅色/深色/系统主题、宽版对话和小屏导航抽屉。
 - 流式对话、停止生成、标题搜索和排序、完整历史定位、消息复制、按消息分叉及 Markdown 导出。切换会话或关闭标签不会停止后台生成。
-- 项目文件目录、搜索和多标签 UTF-8/Markdown 预览，可返回目录继续打开其他文件；Git 变更列表和只读 diff 仅在点击时查询。文件浏览不跟随链接，排除隐藏文件、依赖目录和常见密钥文件。预览限制为 192 KiB。
+- 左侧文件树支持搜索和连续选取文件，右侧面板提供多标签 UTF-8/Markdown 预览；Git 变更列表和只读 diff 仅在点击时查询。文件浏览不跟随链接，排除隐藏文件、依赖目录和常见密钥文件。预览限制为 192 KiB。
 - 输入 `/` 选择命令、`@` 引用项目路径、`#` 将另一会话的有限摘录放入草稿（不会自动发送）。可附加文本或 PNG/JPEG/WebP；图片合计最多 2 MiB，需要模型支持图像。
 - 会话内切换已配置的模型、推理级别、工具预设，查看当前系统提示词、工具定义、上下文和费用。手动压缩需要确认并会调用模型。技能页是只读索引。
 - 功能对照与尚未实现的部分见 [工作台功能与边界](./docs/workbench.md)。
@@ -67,7 +65,7 @@ npm test                        # 构建、真实 SDK + 本机模拟模型、CLI
 npx playwright install chromium
 npm run test:browser            # Vue 端到端；可选 DESK_BROWSER_CHANNEL=msedge 或 chrome
 npm run test:package            # 打包 -> 临时本地 registry -> pi install npm:... -> RPC 调用 /vue-desk
-npm pack                        # 生成 pi-vue-desk-0.3.0.tgz
+npm pack                        # 生成 pi-vue-desk-0.3.1.tgz
 ```
 
 `web/` 是 Vue 界面，`src/` 是 Node 服务、SDK 适配、CLI 和扩展入口，`test/` 是测试。`dist/` 有意提交：Pi 从 Git 安装时不会安装前端构建工具，检出即可使用。发布包只包含运行产物、说明、许可证和变更记录。扩展使用 Pi 宿主提供的 SDK；单独通过 npm 安装 CLI 时则使用 peer dependency。测试配置与真实 Pi 配置隔离，不使用付费模型。

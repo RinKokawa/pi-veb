@@ -56,13 +56,12 @@ test(
       await wait(740);
       assert.equal(await page.title(), title);
       await page.emulateMedia({ reducedMotion: 'no-preference' });
-      await page.getByRole('button', { name: '会话操作', exact: true }).click();
       await page.getByRole('button', { name: '重命名' }).click();
       await page.getByRole('textbox', { name: '会话名称' }).fill('短标题');
       await page.getByRole('button', { name: '保存' }).click();
       await wait(740);
       assert.equal(await page.title(), '短标题');
-      await page.getByRole('button', { name: '会话操作', exact: true }).click();
+      await page.getByRole('button', { name: '会话', exact: true }).click();
       const [other] = await Promise.all([
         ctx.waitForEvent('page'),
         page.getByRole('button', { name: '新标签打开' }).click(),
@@ -93,11 +92,11 @@ test(
 );
 
 test(
-  'notebook cover, on-demand right index, file tabs, reading log and compact navigation',
+  'restored workbench: split left sidebar, centered composer, chat bubbles, file tabs and mobile drawer',
   { timeout: 60000 },
   async (t) => {
     const f = await fixture(t);
-    const cwd = join(f.cwd, 'nested-project-'.repeat(5), 'field-notes');
+    const cwd = join(f.cwd, 'nested-project-'.repeat(5), 'workspace');
     await mkdir(join(cwd, 'web'), { recursive: true });
     await writeFile(join(cwd, 'web', 'guide.md'), '# My guide\n\n**Markdown preview**');
     await writeFile(join(cwd, 'web', 'index.txt'), 'A second reference file');
@@ -111,36 +110,28 @@ test(
       });
       page.setDefaultTimeout(8000);
       await page.goto(desk.url);
-      await page.getByRole('button', { name: '切换项目' }).filter({ hasText: 'field-notes' }).waitFor();
-      assert.equal(await page.locator('.index-pane').isVisible(), false);
-      const mast = await page.getByRole('banner').boundingBox(),
-        cover = await page.locator('.cover').boundingBox(),
+      await page.locator('.project-line').filter({ hasText: 'workspace' }).waitFor();
+      const nav = page.getByRole('complementary', { name: '项目导航' });
+      const side = await nav.boundingBox(),
+        bar = await page.locator('.topbar').boundingBox(),
         draft = await page.locator('.input-box').boundingBox(),
-        recent = await page.getByRole('region', { name: '最近手记' }).boundingBox();
-      assert.equal(mast.x, 0);
-      assert.equal(Math.round(mast.width), 1440);
-      assert.ok(cover.y >= mast.height && draft.y >= cover.y + cover.height);
-      assert.ok(
-        draft.x + draft.width < recent.x,
-        'recent index sits beside the writing surface, not in a permanent rail',
-      );
+        treeBar = await nav.locator('.tree-head').boundingBox();
+      assert.equal(side.x, 0);
+      assert.equal(Math.round(side.width), 260);
+      assert.equal(Math.round(bar.x), 260);
+      assert.equal(Math.round(bar.height), 36);
+      assert.equal(Math.round(draft.width), 820);
+      assert.ok(draft.y > 400 && draft.y < 530);
+      assert.ok(treeBar.x + treeBar.width <= side.x + side.width, 'long project paths stay in the sidebar');
       await mkdir('test-results/ui', { recursive: true });
       await page.screenshot({ path: 'test-results/ui/welcome.png' });
-      await page.getByRole('button', { name: '浏览文件' }).click();
-      const pane = await page.locator('.index-pane').boundingBox(),
-        treeBar = await page.locator('.tree-head').boundingBox();
-      assert.ok(pane.x >= 900 && Math.round(pane.x + pane.width) === 1440);
-      assert.ok(
-        treeBar.x + treeBar.width <= pane.x + pane.width,
-        'a long project path stays inside its index',
-      );
-      await page.getByRole('button', { name: 'web', exact: true }).click();
-      await page.getByRole('button', { name: 'guide.md', exact: true }).click();
+      await nav.getByRole('button', { name: 'web', exact: true }).click();
+      await nav.getByRole('button', { name: 'guide.md', exact: true }).click();
       await page.getByRole('heading', { name: 'My guide' }).waitFor();
-      await page.getByRole('button', { name: '返回文件目录' }).click();
-      await page.getByRole('button', { name: 'index.txt', exact: true }).click();
-      await page.getByText('A second reference file').waitFor();
-      await page.getByRole('button', { name: 'guide.md', exact: true }).click();
+      await nav.getByRole('button', { name: 'index.txt', exact: true }).click();
+      const preview = page.getByRole('complementary', { name: '文件预览' });
+      await preview.getByText('A second reference file').waitFor();
+      await preview.getByRole('button', { name: 'guide.md', exact: true }).click();
       await page.getByRole('heading', { name: 'My guide' }).waitFor();
       await page.screenshot({ path: 'test-results/ui/file-preview.png' });
       await page.getByRole('button', { name: '关闭文件面板' }).click();
@@ -154,8 +145,8 @@ test(
       await page.getByRole('button', { name: '发送', exact: true }).waitFor();
       const log = await page.getByRole('region', { name: '聊天记录' }).boundingBox();
       assert.ok((await page.locator('.input-box').boundingBox()).y >= log.y + log.height - 1);
-      assert.equal(await page.locator('.entry-no').first().innerText(), '01');
-      assert.deepEqual(await page.locator('.byline strong').allTextContents(), ['你', 'Pi']);
+      assert.equal(await page.locator('.message.user .user-bubble').innerText(), 'hello from landing');
+      assert.equal(await page.locator('.message.assistant .markdown').innerText(), 'Hello from local Pi.');
       await page.getByRole('button', { name: '完整历史', exact: true }).click();
       await page.getByRole('textbox', { name: '查找消息' }).fill('landing');
       await page
@@ -176,24 +167,22 @@ test(
       await page.reload();
       await page.waitForFunction(() => document.querySelector('textarea')?.value === 'unsent draft');
       await page.setViewportSize({ width: 390, height: 800 });
-      await page.getByRole('button', { name: '会话索引', exact: true }).click();
-      assert.equal(await page.getByRole('main').isVisible(), false);
+      await page.getByRole('button', { name: '显示侧边栏', exact: true }).click();
+      await nav.getByRole('button', { name: '关闭侧边栏' }).waitFor();
       await page
         .getByRole('navigation', { name: '会话列表' })
         .getByRole('button', { name: /hello from landing/ })
         .click();
       assert.equal(await input.inputValue(), 'unsent draft');
-      await page.getByRole('button', { name: '返回手记首页' }).click();
-      const mobileDraft = await page.locator('.input-box').boundingBox(),
-        mobileIndex = await page.locator('.recent-pages').boundingBox();
-      assert.ok(mobileIndex.y >= mobileDraft.y + mobileDraft.height, 'sections stack for reading on a phone');
+      await page.getByRole('button', { name: '显示侧边栏', exact: true }).waitFor();
+      assert.equal(await nav.isVisible(), false);
       await page.screenshot({ path: 'test-results/ui/mobile.png' });
       await page.setViewportSize({ width: 320, height: 700 });
       assert.ok(
         await page.evaluate(
           () =>
             document.documentElement.scrollWidth <= innerWidth &&
-            document.querySelector('.welcome').scrollWidth <= innerWidth,
+            document.querySelector('main').scrollWidth <= innerWidth,
         ),
       );
     } finally {

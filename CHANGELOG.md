@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1 — Restore the compact workbench
+
+- Restore Desk's 0.2 sidebar, toolbar, centered welcome composer, chat bubbles, file preview and mobile drawer in place of Field Notes. Keep the draft guard during session creation.
+- The fixed `127.0.0.1:35844` default, access checks, session data format and profile paths are unchanged. No migration is required.
+
 ## 0.3.0 — Field Notes
 
 - An original notebook workspace: a full-width masthead, a writing page beside recent sessions, and a numbered reading log. Open the session or file index on the right when needed; on small screens it gets a dedicated view. No permanent split sidebar.
