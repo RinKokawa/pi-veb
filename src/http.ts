@@ -1,12 +1,13 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { extname } from 'node:path';
 import { DeskStore, type PiSdk } from './store.js';
 import { errorText, Fault } from './fault.js';
 import { PiLibrary } from './library.js';
 import { listFiles, previewFile, searchFiles } from './files.js';
 import { imagesOf } from './images.js';
+import { deskPort } from './port.js';
 import { changes, diff } from './git-view.js';
 import type { ToolMode } from './protocol.js';
 
@@ -72,6 +73,41 @@ async function loadAssets() {
   }
   return files;
 }
+function drain(server: Server) {
+  const closed = new Promise<void>((resolve) => server.close(() => resolve()));
+  server.closeAllConnections();
+  return closed;
+}
+function starting(_req: IncomingMessage, res: ServerResponse) {
+  res.writeHead(503, { 'Cache-Control': 'no-store', Connection: 'close' });
+  res.end();
+}
+async function bindLoopback(port: number) {
+  const server = createServer(starting);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(port, '127.0.0.1', () => {
+        server.off('error', reject);
+        resolve();
+      });
+    });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'EADDRINUSE') {
+      throw new Error(
+        `127.0.0.1:${port} 已被占用。Desk 没有切换端口或关闭其他服务。请使用已有实例，或显式指定另一个端口。`,
+        { cause: err },
+      );
+    }
+    throw err;
+  }
+  const address = server.address();
+  if (!address || typeof address === 'string') {
+    await drain(server);
+    throw new Error('No loopback port assigned.');
+  }
+  return { server, host: `127.0.0.1:${address.port}` };
+}
 export interface Desk {
   url: string;
   close(): Promise<void>;
@@ -85,20 +121,29 @@ export async function startDesk(options: {
   profile?: string;
   sdk?: PiSdk;
 }): Promise<Desk> {
+  const port = deskPort(options.port, process.env.PI_VUE_DESK_PORT);
   const files = await loadAssets();
   // Native ESM in the CLI resolves its npm peer; a managed Pi install instead
   // passes the host-mapped SDK from the extension entrypoint (no physical peer).
   const sdk = options.sdk ?? (await import('@earendil-works/pi-coding-agent'));
   const mode = options.mode ?? 'read-only',
     agentDir = options.agentDir ?? sdk.getAgentDir();
-  const primary = await DeskStore.start(sdk, options.cwd, mode, agentDir, options.profile);
+  // Claim the actual socket before touching the profile: even a second launch in the
+  // same workspace reports the occupied port, with no probe/bind race or fallback.
+  const { server, host } = await bindLoopback(port);
+  const primary = await DeskStore.start(sdk, options.cwd, mode, agentDir, options.profile).catch(
+    async (err) => {
+      await drain(server);
+      throw err;
+    },
+  );
   const library = new PiLibrary(sdk, primary.cwd, agentDir, options.piProjects === true);
   const stores = new Map<string, Promise<DeskStore>>([[library.home.id, Promise.resolve(primary)]]);
   let stopping = false;
   const token = randomBytes(32).toString('base64url');
   const expected = Buffer.from(`Bearer ${token}`);
-  let host = '';
-  const server = createServer((req, res) => {
+  server.off('request', starting);
+  server.on('request', (req, res) => {
     for (const [key, value] of Object.entries(headers)) res.setHeader(key, value);
     void handle(req, res).catch((err) => {
       if (res.destroyed || res.headersSent) {
@@ -215,28 +260,11 @@ export async function startDesk(options: {
     }
     throw new Fault(405, 'Method not allowed.');
   }
-  try {
-    await new Promise<void>((resolve, reject) => {
-      server.once('error', reject);
-      server.listen(options.port ?? 0, '127.0.0.1', () => {
-        server.off('error', reject);
-        resolve();
-      });
-    });
-    const address = server.address();
-    if (!address || typeof address === 'string') throw new Error('No loopback port assigned.');
-    host = `127.0.0.1:${address.port}`;
-  } catch (err) {
-    await primary.close();
-    throw err;
-  }
   let closed: Promise<void> | undefined;
   const shutdown = async () => {
     stopping = true;
-    const drained = new Promise<void>((resolve) => server.close(() => resolve()));
-    server.closeAllConnections();
     await Promise.all([
-      drained,
+      drain(server),
       Promise.allSettled(Array.from(stores.values(), async (s) => (await s).close())),
     ]);
   };

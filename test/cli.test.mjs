@@ -8,7 +8,7 @@ import { client, fixture, ok, until } from './fixture.mjs';
 const entry = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
 test('standalone CLI opens only on loopback; coding tools require the explicit flag', { timeout: 30000 }, async t => {
   const f = await fixture(t);
-  const cli = spawn(process.execPath, [entry, '--cwd', f.cwd, '--coding'], { cwd: f.base, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  const cli = spawn(process.execPath, [entry, '--port', '0', '--cwd', f.cwd, '--coding'], { cwd: f.base, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   const exited = once(cli, 'exit');
   let output = '', stderr = ''; cli.stdout.on('data', p => { output += p; }); cli.stderr.on('data', p => { stderr += p; });
   try {

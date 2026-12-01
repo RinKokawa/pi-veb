@@ -44,7 +44,7 @@ export async function fixture(t) {
   });
   return { base, cwd, agentDir, requests, async start(opts = {}) {
     const { startDesk } = await import('../dist/http.js');
-    const desk = await startDesk({ cwd, agentDir, ...opts }); desks.push(desk); return desk;
+    const desk = await startDesk({ cwd, agentDir, port: 0, ...opts }); desks.push(desk); return desk;
   } };
 }
 export function client(desk) {

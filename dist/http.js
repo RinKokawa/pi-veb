@@ -7,6 +7,7 @@ import { errorText, Fault } from './fault.js';
 import { PiLibrary } from './library.js';
 import { listFiles, previewFile, searchFiles } from './files.js';
 import { imagesOf } from './images.js';
+import { deskPort } from './port.js';
 import { changes, diff } from './git-view.js';
 const limit = 128 * 1024;
 const headers = {
@@ -72,20 +73,60 @@ async function loadAssets() {
     }
     return files;
 }
+function drain(server) {
+    const closed = new Promise((resolve) => server.close(() => resolve()));
+    server.closeAllConnections();
+    return closed;
+}
+function starting(_req, res) {
+    res.writeHead(503, { 'Cache-Control': 'no-store', Connection: 'close' });
+    res.end();
+}
+async function bindLoopback(port) {
+    const server = createServer(starting);
+    try {
+        await new Promise((resolve, reject) => {
+            server.once('error', reject);
+            server.listen(port, '127.0.0.1', () => {
+                server.off('error', reject);
+                resolve();
+            });
+        });
+    }
+    catch (err) {
+        if (err.code === 'EADDRINUSE') {
+            throw new Error(`127.0.0.1:${port} 已被占用。Desk 没有切换端口或关闭其他服务。请使用已有实例，或显式指定另一个端口。`, { cause: err });
+        }
+        throw err;
+    }
+    const address = server.address();
+    if (!address || typeof address === 'string') {
+        await drain(server);
+        throw new Error('No loopback port assigned.');
+    }
+    return { server, host: `127.0.0.1:${address.port}` };
+}
 export async function startDesk(options) {
+    const port = deskPort(options.port, process.env.PI_VUE_DESK_PORT);
     const files = await loadAssets();
     // Native ESM in the CLI resolves its npm peer; a managed Pi install instead
     // passes the host-mapped SDK from the extension entrypoint (no physical peer).
     const sdk = options.sdk ?? (await import('@earendil-works/pi-coding-agent'));
     const mode = options.mode ?? 'read-only', agentDir = options.agentDir ?? sdk.getAgentDir();
-    const primary = await DeskStore.start(sdk, options.cwd, mode, agentDir, options.profile);
+    // Claim the actual socket before touching the profile: even a second launch in the
+    // same workspace reports the occupied port, with no probe/bind race or fallback.
+    const { server, host } = await bindLoopback(port);
+    const primary = await DeskStore.start(sdk, options.cwd, mode, agentDir, options.profile).catch(async (err) => {
+        await drain(server);
+        throw err;
+    });
     const library = new PiLibrary(sdk, primary.cwd, agentDir, options.piProjects === true);
     const stores = new Map([[library.home.id, Promise.resolve(primary)]]);
     let stopping = false;
     const token = randomBytes(32).toString('base64url');
     const expected = Buffer.from(`Bearer ${token}`);
-    let host = '';
-    const server = createServer((req, res) => {
+    server.off('request', starting);
+    server.on('request', (req, res) => {
         for (const [key, value] of Object.entries(headers))
             res.setHeader(key, value);
         void handle(req, res).catch((err) => {
@@ -221,30 +262,11 @@ export async function startDesk(options) {
         }
         throw new Fault(405, 'Method not allowed.');
     }
-    try {
-        await new Promise((resolve, reject) => {
-            server.once('error', reject);
-            server.listen(options.port ?? 0, '127.0.0.1', () => {
-                server.off('error', reject);
-                resolve();
-            });
-        });
-        const address = server.address();
-        if (!address || typeof address === 'string')
-            throw new Error('No loopback port assigned.');
-        host = `127.0.0.1:${address.port}`;
-    }
-    catch (err) {
-        await primary.close();
-        throw err;
-    }
     let closed;
     const shutdown = async () => {
         stopping = true;
-        const drained = new Promise((resolve) => server.close(() => resolve()));
-        server.closeAllConnections();
         await Promise.all([
-            drained,
+            drain(server),
             Promise.allSettled(Array.from(stores.values(), async (s) => (await s).close())),
         ]);
     };

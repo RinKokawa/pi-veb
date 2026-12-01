@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import { PanelRightClose, Maximize2, RefreshCw, X, AtSign, FileText } from '@lucide/vue';
+import { ArrowLeft, Maximize2, RefreshCw, X, AtSign } from '@lucide/vue';
 import MarkdownBody from './MarkdownBody.vue';
 import type { FileView } from '../src/protocol';
 import { api } from './api';
@@ -9,6 +9,7 @@ const emit = defineEmits<{
   select: [path: string];
   remove: [path: string];
   close: [];
+  browse: [];
   wide: [];
   mention: [path: string];
 }>();
@@ -41,9 +42,14 @@ watch(
 <template>
   <aside class="file-pane" aria-label="文件预览">
     <div class="pane-bar">
-      <FileText />文件预览<span class="spacer" /><button aria-label="扩展文件面板" @click="emit('wide')">
+      <button @click="emit('browse')"><ArrowLeft />返回文件目录</button><span class="spacer" /><button
+        class="preview-width"
+        :aria-pressed="wide"
+        aria-label="扩展文件面板"
+        @click="emit('wide')"
+      >
         <Maximize2 /></button
-      ><button aria-label="关闭文件面板" @click="emit('close')"><PanelRightClose /></button>
+      ><button aria-label="关闭文件面板" @click="emit('close')"><X /></button>
     </div>
     <div v-if="tabs.length" class="file-tabs">
       <span v-for="tab in tabs" :key="tab" :class="{ chosen: tab === path }"
@@ -63,7 +69,7 @@ watch(
         ><small v-if="view.truncated">大文件仅预览前 192 KiB。</small
         ><MarkdownBody v-if="/\.md$/i.test(path) && !raw" :text="view.text" />
         <pre v-else>{{ view.text }}</pre></template
-      ><small v-else>{{ path ? '读取中…' : '从左侧文件树选择一个文件' }}</small>
+      ><small v-else>{{ path ? '读取中…' : '请从项目文件目录选择一个文件' }}</small>
     </div>
   </aside>
 </template>

@@ -52,7 +52,9 @@ async function registryForTarballs(base) {
 test('packed npm install -> Pi discovers /vue-desk -> command serves Vue and starts an SDK session', { timeout: 120000 }, async t => {
   const f = await fixture(t), registry = await registryForTarballs(f.base);
   const npmrc = join(f.base, 'empty.npmrc'); await writeFile(npmrc, '');
-  const env = { ...process.env, npm_config_registry: registry.url, npm_config_userconfig: npmrc, npm_config_cache: join(f.base, 'npm-cache'), NO_PROXY: '127.0.0.1,localhost' };
+  const env = { ...process.env, PI_VUE_DESK_PORT: '0', npm_config_registry: registry.url, npm_config_userconfig: npmrc, npm_config_cache: join(f.base, 'npm-cache'), NO_PROXY: '127.0.0.1,localhost' };
+  // A disposable CI runner also verifies the real extension's zero-configuration URL.
+  if (process.env.DESK_VERIFY_DEFAULT_PORT === '1') delete env.PI_VUE_DESK_PORT;
   let rpc, exited;
   try {
     const version = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).version;
@@ -73,6 +75,7 @@ test('packed npm install -> Pi discovers /vue-desk -> command serves Vue and sta
     const event = await get(e => e.type === 'extension_ui_request' && e.method === 'notify');
     const url = event.message.match(/http:\/\/127\.0\.0\.1:\d+\/#key=[\w-]+/)?.[0];
     assert.ok(url, event.message);
+    if (process.env.DESK_VERIFY_DEFAULT_PORT === '1') assert.equal(new URL(url).port, '35844');
     assert.match(await (await fetch(new URL(url).origin)).text(), /Pi Vue Desk/);
     const api = client({ url });
     const s = await ok(await api('sessions', 'POST', {}), 201);

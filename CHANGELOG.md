@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0 — Field Notes
+
+- An original notebook workspace: a full-width masthead, a writing page beside recent sessions, and a numbered reading log. Open the session or file index on the right when needed; on small screens it gets a dedicated view. No permanent split sidebar.
+- The CLI and Pi extension now default to `127.0.0.1:35844`. A busy port is an error, never an automatic fallback or takeover. Use `--port N` (CLI) or `PI_VUE_DESK_PORT` to override; choose `0` explicitly for an ephemeral port. The access key still rotates on restart.
+
 ## 0.2.0
 
 - Compact project/session navigation, split file tree, focused chat, responsive drawers, themes and an in-page settings panel.
