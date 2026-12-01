@@ -19,8 +19,22 @@ test(
       page.setDefaultTimeout(8000);
       const errors = [];
       page.on('pageerror', (e) => errors.push(e.message));
+      // A slow new-session request must not accept keystrokes into the previous draft.
+      let releaseCreation;
+      const pendingCreation = new Promise((done) => {
+        releaseCreation = done;
+      });
+      await page.route('**/api/sessions', async (route) => {
+        if (route.request().method() === 'POST') await pendingCreation;
+        await route.continue();
+      });
       await page.goto(desk.url);
       await page.getByRole('button', { name: /新建会话/ }).click();
+      try {
+        assert.equal(await page.getByRole('textbox', { name: '消息' }).isEditable(), false);
+      } finally {
+        releaseCreation();
+      }
       assert.equal(new URL(page.url()).hash, '');
       const title = '检查每个浏览器标签是否都显示正确的会话标题 WAIT_FOR_STOP';
       await page.getByRole('textbox', { name: '消息' }).fill(title);

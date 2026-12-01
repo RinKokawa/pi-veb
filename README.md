@@ -40,6 +40,8 @@ npm start -- --cwd "/path/to/your/project"
 
 ## 使用体验
 
+新版实机截图（CI 示例项目，不含真实会话）：[桌面首页](https://github.com/RinKokawa/pi-vue-desk/blob/main/docs/images/field-notes-home.png) · [手机布局](https://github.com/RinKokawa/pi-vue-desk/blob/main/docs/images/field-notes-mobile.png)。
+
 - **项目手记**：首页把草稿和最近会话并排展示；聊天页改用同一阅读方向的编号记录。顶部「会话索引」「项目文件」按需打开右侧目录；按 `Ctrl/⌘ + K` 直接搜索会话。点击左上角书册返回首页，不中止正在生成的会话。
 - 小屏上索引、预览和书写区分开显示，给阅读留出整屏。支持浅色、深色、跟随系统和宽版对话。
 - 流式对话、停止生成、标题搜索和排序、完整历史定位、消息复制、按消息分叉及 Markdown 导出。切换会话或关闭标签不会停止后台生成。

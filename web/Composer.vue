@@ -11,6 +11,7 @@ const props = defineProps<{
   preset: string;
   busy: boolean;
   waiting: boolean;
+  scopePending: boolean;
   modifier: boolean;
   submit: (text: string, images: ImageInput[]) => Promise<boolean>;
 }>();
@@ -150,14 +151,14 @@ function resize() {
   const t = textarea.value;
   if (t) {
     t.style.height = 'auto';
-    t.style.height = Math.min(t.scrollHeight, 150) + 'px';
+    if (text.value) t.style.height = Math.min(t.scrollHeight, 150) + 'px';
   }
 }
 watch(text, resize, { flush: 'post' });
 </script>
 <template>
-  <div class="composer">
-    <div v-if="cmd.length || matches.length || references.length" class="completions">
+  <div class="composer" :aria-busy="scopePending">
+    <div v-if="!scopePending && (cmd.length || matches.length || references.length)" class="completions">
       <button v-for="c in cmd" :key="c" @click="run(c)">
         <code>/{{ c }}</code
         >{{ commands[c] }}</button
@@ -177,7 +178,8 @@ watch(text, resize, { flush: 'post' });
           aria-label="消息"
           rows="1"
           maxlength="32000"
-          placeholder="写下你的问题…"
+          :readonly="scopePending"
+          :placeholder="scopePending ? '正在准备新会话…' : '写下你的问题…'"
           @keydown="onKey"
         />
       </div>
@@ -185,6 +187,7 @@ watch(text, resize, { flush: 'post' });
         <input ref="picker" type="file" hidden multiple @change="attach(picker?.files ?? null)" /><button
           title="附加图片或文本"
           aria-label="附加文件"
+          :disabled="scopePending"
           @click="picker?.click()"
         >
           <ImagePlus /></button

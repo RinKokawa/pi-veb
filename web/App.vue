@@ -522,6 +522,7 @@ onUnmounted(() => {
             :preset="preset"
             :busy="!!session?.busy"
             :waiting="!catalog || !!connection || sending || creating"
+            :scope-pending="creating"
             :modifier="modifier"
             :submit="send"
             @panel="show"
