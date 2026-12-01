@@ -7,7 +7,7 @@
 需要 **Node.js ≥ 22.19**；已测试 `@earendil-works/pi-coding-agent@1.7.0`。先在 Pi 终端用 `/login` 配置凭据，在 `/model` 中选择模型并保存为默认值。已配置的兼容服务也可通过 Pi 的 `models.json` 使用。
 
 ```sh
-pi install git:github.com/RinKokawa/pi-vue-desk@v0.1.0
+pi install git:github.com/RinKokawa/pi-vue-desk
 ```
 
 重启 Pi，或在当前终端执行 `/reload`，然后输入：
@@ -16,9 +16,10 @@ pi install git:github.com/RinKokawa/pi-vue-desk@v0.1.0
 | --- | --- |
 | `/vue-desk` | 在默认浏览器打开当前工作目录的 Desk；重复执行复用同一实例 |
 | `/vue-desk url` | 只在终端显示私有链接，不唤起浏览器 |
+| `/vue-desk projects url` | 允许切换到本机其他 Pi 历史项目；只给链接，不弹浏览器 |
 | `/vue-desk stop` | 停止这个 Desk，不退出 Pi |
 
-**网页会话不等于当前终端会话。** Desk 使用同一份 Pi 模型配置，但只列出和写入本工作目录下由 Desk 创建的会话。终端切换会话、重载或退出时，扩展会关闭自己启动的服务。
+**网页会话不等于当前终端会话。** Desk 使用同一份 Pi 模型配置，默认显示启动目录的 Desk 会话及原生 Pi 历史。原生记录只读；点「在 Desk 副本中继续」才会创建一个可写的新会话。终端切换会话、重载或退出时，扩展会关闭自己启动的服务。
 
 npm 包名为 `pi-vue-desk`。**Git 安装不依赖 npm 上是否已发布此项目**。待公共 npm 发布后，也可用 `pi install npm:pi-vue-desk` 安装。
 
@@ -28,18 +29,24 @@ npm 包名为 `pi-vue-desk`。**Git 安装不依赖 npm 上是否已发布此项
 git clone https://github.com/RinKokawa/pi-vue-desk.git
 cd pi-vue-desk
 npm ci
-npm start -- --cwd "/path/to/your/project" --open
+npm start -- --cwd "/path/to/your/project"
 ```
 
 - 默认用随机空闲端口，只绑定 `127.0.0.1`。不加 `--open` 只打印链接。可选 `--port <端口>`；端口占用会报错，不会终止已有进程。
 - 默认只启用 `read`、`ls`、`find`、`grep`。**只读不代表文件系统沙箱**。如确实需要修改文件和执行命令，可在受信任的项目中显式使用 `npm start -- --cwd <目录> --coding`。扩展启动的 Desk 始终为只读工具模式。
-- `Ctrl+C` 关闭独立服务。一个工作目录一次只允许一个 Desk 实例写入会话文件，可以开多个浏览器标签使用同一实例。
+- 可从项目选择器打开启动目录中的子项目。独立启动时显式加 `--pi-projects` 才会开放本机 Pi 历史中其他项目的记录和文件，请勿把这种实例的链接分享出去。
+- `Ctrl+C` 关闭独立服务。同一配置名下，一个工作目录只允许一个 Desk 实例写入。要同时试用新版本而不碰已有实例，可指定 `--profile preview` 使用独立的 Desk 记录；Pi 的模型凭据不变。
 
 ## 使用体验
 
-- 新建会话、流式收发文字、停止当前回复、展开工具结果，以及刷新或重启后继续对话。切换会话或关闭标签不会停止后台生成。
+- 260 px 项目侧栏、36 px 顶部工具栏、居中首屏输入框和可折叠的文件预览面板。支持浅色/深色/系统主题、宽版对话与移动端抽屉。
+- 流式对话、停止生成、标题搜索和排序、完整历史定位、消息复制、按消息分叉及 Markdown 导出。切换会话或关闭标签不会停止后台生成。
+- 左侧文件树和搜索，右侧多标签 UTF-8/Markdown 预览；Git 变更列表和只读 diff 仅在点击时查询。文件浏览不跟随链接，排除隐藏文件、依赖目录和常见密钥文件。预览限制为 192 KiB。
+- 输入 `/` 选择命令、`@` 引用项目路径、`#` 将另一会话的有限摘录放入草稿（不会自动发送）。可附加文本或 PNG/JPEG/WebP；图片合计最多 2 MiB，需要模型支持图像。
+- 会话内切换已配置的模型、推理级别、工具预设，查看当前系统提示词、工具定义、上下文和费用。手动压缩需要确认并会调用模型。技能页是只读索引。
+- 功能对照与尚未实现的部分见 [工作台对照表](./docs/workbench.md)。
 - 标签标题取**自定义会话名**，未命名时取**首条用户消息**，不用目录名。只有可见且聚焦的长标题每 350 ms 滚动；短标题、后台标签及系统「减少动态效果」模式均保持静止。用「新标签打开」为另一个会话留出独立标签。
-- 会话存在 Pi 配置目录的 `pi-vue-desk/sessions/<工作目录哈希>/` 下，采用 Pi SDK 的 JSONL 格式。不会修改项目文件夹来保存聊天。草稿只保留在当前页面内存中。
+- 会话存在 Pi 配置目录的 `pi-vue-desk/sessions/<工作目录哈希>/` 下，采用 Pi SDK 的 JSONL 格式。不会修改项目文件夹来保存聊天。文本草稿按项目与会话保存在该浏览器标签的 `sessionStorage`，附件只放在内存。
 
 ## 访问与隐私
 
@@ -56,7 +63,7 @@ npm test                        # 构建、真实 SDK + 本机模拟模型、CLI
 npx playwright install chromium
 npm run test:browser            # Vue 端到端；可选 DESK_BROWSER_CHANNEL=msedge 或 chrome
 npm run test:package            # 打包 -> 临时本地 registry -> pi install npm:... -> RPC 调用 /vue-desk
-npm pack                        # 生成 pi-vue-desk-0.1.0.tgz
+npm pack                        # 生成 pi-vue-desk-0.2.0.tgz
 ```
 
 `web/` 是 Vue 界面，`src/` 是 Node 服务、SDK 适配、CLI 和扩展入口，`test/` 是测试。`dist/` 有意提交：Pi 从 Git 安装时不会安装前端构建工具，检出即可使用。发布包只包含运行产物、说明、许可证和变更记录。扩展使用 Pi 宿主提供的 SDK；单独通过 npm 安装 CLI 时则使用 peer dependency。测试配置与真实 Pi 配置隔离，不使用付费模型。

@@ -2,6 +2,7 @@ import * as sdk from '@earendil-works/pi-coding-agent';
 import { errorText } from './fault.js';
 export default function vueDesk(pi) {
     let running;
+    let multiProject = false;
     async function stop() {
         const current = running;
         if (!current)
@@ -24,14 +25,26 @@ export default function vueDesk(pi) {
                     ctx.ui.notify('Pi Vue Desk 已关闭。', 'info');
                     return;
                 }
-                if (action && action !== 'url') {
-                    ctx.ui.notify('用法：/vue-desk [url | stop]', 'warning');
+                const wide = action === 'projects' || action === 'projects url';
+                if (action && action !== 'url' && !wide) {
+                    ctx.ui.notify('用法：/vue-desk [projects] [url] 或 /vue-desk stop', 'warning');
                     return;
                 }
-                running ??= import('./http.js').then(({ startDesk }) => startDesk({ cwd: ctx.cwd, sdk })).catch(err => { running = undefined; throw err; });
+                if (running && wide && !multiProject) {
+                    ctx.ui.notify('先 /vue-desk stop，再以 projects 模式启动。', 'warning');
+                    return;
+                }
+                if (!running)
+                    multiProject = wide;
+                running ??= import('./http.js')
+                    .then(({ startDesk }) => startDesk({ cwd: ctx.cwd, sdk, piProjects: wide }))
+                    .catch((err) => {
+                    running = undefined;
+                    throw err;
+                });
                 const desk = await running;
                 ctx.ui.notify(`Pi Vue Desk · 请勿分享此链接\n${desk.url}`, 'info');
-                if (!action) {
+                if (!action.endsWith('url')) {
                     const { openBrowser } = await import('./browser.js');
                     await openBrowser(desk.url).catch(() => ctx.ui.notify('请在浏览器中打开上面的链接。', 'warning'));
                 }
@@ -41,5 +54,7 @@ export default function vueDesk(pi) {
             }
         },
     });
-    pi.on('session_shutdown', async () => { await stop(); });
+    pi.on('session_shutdown', async () => {
+        await stop();
+    });
 }

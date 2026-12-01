@@ -1,17 +1,41 @@
 {
   "name": "pi-vue-desk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A local Vue workspace for Pi agent sessions, as a CLI and Pi extension.",
   "type": "module",
   "license": "MIT",
   "author": "RinKokawa",
-  "repository": { "type": "git", "url": "git+https://github.com/RinKokawa/pi-vue-desk.git" },
-  "keywords": ["pi-package", "pi", "vue", "agent", "local-first"],
-  "engines": { "node": ">=22.19.0" },
-  "bin": { "pi-vue-desk": "dist/cli.js" },
-  "pi": { "extensions": ["./dist/extension.js"] },
-  "files": ["dist", "README.md", "LICENSE", "CHANGELOG.md"],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RinKokawa/pi-vue-desk.git"
+  },
+  "keywords": [
+    "pi-package",
+    "pi",
+    "vue",
+    "agent",
+    "local-first"
+  ],
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "bin": {
+    "pi-vue-desk": "dist/cli.js"
+  },
+  "pi": {
+    "extensions": [
+      "./dist/extension.js"
+    ]
+  },
+  "files": [
+    "dist",
+    "docs/workbench.md",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
   "scripts": {
+    "format": "prettier --write src web test vite.config.ts",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && vue-tsc -p tsconfig.web.json --noEmit",
     "build": "tsc -p tsconfig.node.json && vite build",
     "start": "node dist/cli.js",
@@ -20,15 +44,26 @@
     "test:package": "node --test test/package.mjs",
     "prepack": "npm run typecheck && npm run build"
   },
-  "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/" },
-  "dependencies": { "proper-lockfile": "^4.1.2" },
-  "peerDependencies": { "@earendil-works/pi-coding-agent": "*" },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "dependencies": {
+    "proper-lockfile": "^4.1.2"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "1.7.0",
+    "@lucide/vue": "1.85.0",
+    "@types/markdown-it": "14.2.0",
     "@types/node": "^22.20.7",
     "@types/proper-lockfile": "^4.1.4",
     "@vitejs/plugin-vue": "6.1.0",
+    "markdown-it": "14.3.3",
     "playwright": "1.63.0",
+    "prettier": "3.6.2",
     "typescript": "5.9.3",
     "vite": "8.4.0",
     "vue": "3.5.46",

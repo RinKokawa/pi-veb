@@ -1,95 +1,271 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import type { Catalog, Detail, Summary, Update } from '../src/protocol';
+import type { Catalog, Detail, ImageInput, Library, NativeView, Summary, Update } from '../src/protocol';
 import { api, ApiError, updates } from './api';
 import { displayTabTitle } from './title';
 
-const describe = (err: unknown) => err instanceof Error ? err.message : '请求失败。';
+export const describe = (err: unknown) => (err instanceof Error ? err.message : '请求失败。');
 export function useDesk() {
-  const catalog = ref<Catalog | null>(null);
-  const id = ref('');
-  const session = ref<Detail | null>(null);
-  const notice = ref('');
-  const connection = ref('');
-  const creating = ref(false);
-  const pending = ref(new Set<string>());
-  const drafts = ref<Record<string, string>>({});
-  const draft = computed({ get: () => drafts.value[id.value] ?? '', set: v => { drafts.value[id.value] = v; } });
-  const title = computed(() => session.value?.title ?? catalog.value?.sessions.find(s => s.id === id.value)?.title ?? 'Pi Vue Desk');
+  const catalog = ref<Catalog | null>(null),
+    library = ref<Library | null>(null);
+  const initial = new URL(location.href).searchParams;
+  const project = ref(initial.get('project') || ''),
+    id = ref('');
+  const home = computed(() => library.value?.home ?? ''),
+    currentProject = computed(() => project.value || home.value);
+  const rows = computed(() => [
+    ...(catalog.value?.sessions ?? []),
+    ...(library.value?.sessions.filter((s) => s.project === currentProject.value) ?? []),
+  ]);
+  const session = ref<Detail | null>(null),
+    native = computed(() => id.value.startsWith('pi-'));
+  const title = computed(
+    () => session.value?.title ?? rows.value.find((s) => s.id === id.value)?.title ?? 'Pi Vue Desk',
+  );
+  const notice = ref(''),
+    connection = ref(''),
+    clipped = ref(false),
+    creating = ref(false),
+    sending = ref(false);
+  const draftKey = computed(() => `desk.draft:${project.value || 'home'}:${id.value || 'new'}`);
+  const draft = ref('');
+  watch(
+    draftKey,
+    (key) => {
+      try {
+        draft.value = sessionStorage.getItem(key) || '';
+      } catch {
+        draft.value = '';
+      }
+    },
+    { immediate: true, flush: 'sync' },
+  );
+  watch(
+    draft,
+    (value) => {
+      try {
+        if (value) sessionStorage.setItem(draftKey.value, value);
+        else sessionStorage.removeItem(draftKey.value);
+      } catch {}
+    },
+    { flush: 'sync' },
+  );
   watch(title, (value, _, cleanup) => cleanup(displayTabTitle(value)), { immediate: true });
-  function select(next: string) {
-    if (id.value === next) return;
-    notice.value = '';
-    id.value = next;
+  function locationFor(p: string, s: string) {
     const url = new URL(location.href);
-    if (next) url.searchParams.set('session', next); else url.searchParams.delete('session');
+    if (p) url.searchParams.set('project', p);
+    else url.searchParams.delete('project');
+    if (s) url.searchParams.set('session', s);
+    else url.searchParams.delete('session');
     history.replaceState(null, '', url);
   }
+  function select(next: string) {
+    notice.value = '';
+    locationFor(project.value, next);
+    id.value = next;
+  }
   function merge(row: Summary) {
-    const c = catalog.value;
+    if (!catalog.value) return;
     const { id, title, busy, updated } = row;
-    if (c) c.sessions = [{ id, title, busy, updated }, ...c.sessions.filter(s => s.id !== id)].sort((a, b) => b.updated - a.updated);
+    catalog.value.sessions = [
+      { id, title, busy, updated },
+      ...catalog.value.sessions.filter((s) => s.id !== id),
+    ];
+  }
+  async function refreshLibrary(force = false) {
+    try {
+      library.value = await api<Library>(`library${force ? '?refresh=1' : ''}`);
+    } catch (e) {
+      notice.value = describe(e);
+    }
   }
   async function refresh() {
+    const p = project.value;
     try {
-      const data = await api<Catalog>('sessions');
-      const first = !catalog.value;
-      catalog.value = data;
-      if (first) {
-        notice.value = '';
-        const wanted = new URL(location.href).searchParams.get('session');
-        select(data.sessions.find(s => s.id === wanted)?.id ?? data.sessions[0]?.id ?? '');
-      }
-    } catch (err) { notice.value = describe(err); }
+      const c = await api<Catalog>('sessions');
+      if (p === project.value) catalog.value = c;
+    } catch (e) {
+      if (p === project.value) notice.value = describe(e);
+    }
+  }
+  async function switchProject(p: string) {
+    const next = p === home.value ? '' : p;
+    if (next === project.value) return;
+    select('');
+    catalog.value = null;
+    locationFor(next, '');
+    project.value = next;
+    await refresh();
   }
   function receive(ev: Update) {
-    if (ev.type === 'snapshot') { session.value = ev.data; connection.value = ''; merge(ev.data); return; }
+    if (ev.type === 'snapshot') {
+      session.value = ev.data;
+      connection.value = '';
+      merge(ev.data);
+      return;
+    }
     const s = session.value;
     if (!s) return;
     if (ev.type === 'delta') s.partial += ev.text;
-    else if (ev.type === 'state') { Object.assign(s, ev.summary); s.error = ev.error; if (!s.busy) s.partial = ''; merge(ev.summary); }
-    else { if (ev.message) s.messages.push(ev.message); if (ev.clearPartial) s.partial = ''; }
+    else if (ev.type === 'state') {
+      Object.assign(s, ev.summary);
+      s.error = ev.error;
+      if (!s.busy) s.partial = '';
+      merge(ev.summary);
+    } else {
+      if (ev.message) s.messages.push(ev.message);
+      if (ev.clearPartial) s.partial = '';
+    }
   }
-  watch(id, (next, _, cleanup) => {
-    session.value = null;
-    connection.value = next ? '连接中…' : '';
-    if (!next) return;
-    const controller = new AbortController();
-    let retry: number | undefined;
-    const connect = () => { void updates(next, controller.signal, receive).catch(err => {
-      if (controller.signal.aborted) return;
-      if (err instanceof ApiError && err.status < 500) { connection.value = err.message; return; }
-      connection.value = '连接中断，正在重连…';
-      retry = window.setTimeout(connect, 1200);
-    }); };
-    connect();
-    cleanup(() => { controller.abort(); clearTimeout(retry); });
-  }, { flush: 'sync' });
-  async function create() {
-    if (creating.value) return;
+  watch(
+    [project, id],
+    ([, next], _, cleanup) => {
+      session.value = null;
+      clipped.value = false;
+      connection.value = next ? '连接中…' : '';
+      if (!next) return;
+      const controller = new AbortController();
+      let retry: number | undefined;
+      cleanup(() => {
+        controller.abort();
+        clearTimeout(retry);
+      });
+      if (next.startsWith('pi-')) {
+        void api<NativeView>(`native/${next}`)
+          .then((view) => {
+            if (controller.signal.aborted) return;
+            const row = rows.value.find((s) => s.id === next)!;
+            session.value = {
+              ...row,
+              id: next,
+              model: null,
+              thinking: '',
+              messages: view.messages,
+              partial: '',
+              error: null,
+            };
+            clipped.value = view.truncated;
+            connection.value = '';
+          })
+          .catch((e) => {
+            if (!controller.signal.aborted) connection.value = describe(e);
+          });
+        return;
+      }
+      const connect = () => {
+        void updates(next, controller.signal, receive).catch((err) => {
+          if (controller.signal.aborted) return;
+          if (err instanceof ApiError && err.status < 500) {
+            connection.value = err.message;
+            return;
+          }
+          connection.value = '连接中断，正在重连…';
+          retry = window.setTimeout(connect, 1200);
+        });
+      };
+      connect();
+    },
+    { flush: 'sync' },
+  );
+  async function create(from?: string, through?: number) {
+    if (creating.value) return '';
     creating.value = true;
-    try { const row = await api<Summary>('sessions', 'POST', {}); merge(row); select(row.id); }
-    catch (err) { notice.value = describe(err); } finally { creating.value = false; }
-  }
-  async function send() {
-    const key = id.value, message = draft.value;
-    if (!session.value || session.value.busy || pending.value.has(key) || !message.trim() || connection.value) return;
-    notice.value = ''; pending.value.add(key);
+    const p = project.value;
     try {
-      await api(`sessions/${key}/messages`, 'POST', { text: message });
-      if (drafts.value[key] === message) drafts.value[key] = '';
-    } catch (err) { if (id.value === key) notice.value = describe(err); } finally { pending.value.delete(key); }
+      const row = await api<Summary>('sessions', 'POST', from ? { from, through } : {});
+      if (p !== project.value) return '';
+      merge(row);
+      select(row.id);
+      return row.id;
+    } catch (e) {
+      notice.value = describe(e);
+      return '';
+    } finally {
+      creating.value = false;
+    }
+  }
+  async function send(text: string, images: ImageInput[]) {
+    if (sending.value || native.value || connection.value || session.value?.busy || !text.trim())
+      return false;
+    sending.value = true;
+    notice.value = '';
+    const previous = draft.value,
+      oldKey = draftKey.value;
+    let key = id.value;
+    try {
+      if (!key) {
+        key = await create();
+        if (!key) return false;
+        draft.value = previous;
+      }
+      await api(`sessions/${key}/messages`, 'POST', { text, images });
+      if (id.value === key && draft.value === previous) draft.value = '';
+      if (oldKey !== draftKey.value) {
+        try {
+          sessionStorage.removeItem(oldKey);
+        } catch {}
+      }
+      return true;
+    } catch (err) {
+      notice.value = describe(err);
+      return false;
+    } finally {
+      sending.value = false;
+    }
   }
   async function stop() {
-    const key = id.value;
-    try { await api(`sessions/${key}/stop`, 'POST', {}); } catch (err) { if (id.value === key) notice.value = describe(err); }
+    try {
+      await api(`sessions/${id.value}/stop`, 'POST', {});
+    } catch (err) {
+      notice.value = describe(err);
+    }
   }
   async function rename(value: string) {
-    const key = id.value;
-    try { merge(await api<Summary>(`sessions/${key}`, 'PATCH', { title: value })); return true; }
-    catch (err) { if (id.value === key) notice.value = describe(err); return false; }
+    try {
+      merge(await api<Summary>(`sessions/${id.value}`, 'PATCH', { title: value }));
+      return true;
+    } catch (err) {
+      notice.value = describe(err);
+      return false;
+    }
   }
-  let timer: number | undefined;
-  onMounted(() => { void refresh(); timer = window.setInterval(() => { if (!document.hidden) void refresh(); }, 8000); });
-  onUnmounted(() => clearInterval(timer));
-  return { catalog, id, session, title, notice, connection, creating, pending, draft, select, create, send, stop, rename };
+  let timer: number | undefined,
+    active = true;
+  onMounted(async () => {
+    await Promise.all([refresh(), refreshLibrary()]);
+    if (!active) return;
+    const wanted = initial.get('session');
+    if (!id.value && wanted && rows.value.some((s) => s.id === wanted)) select(wanted);
+    timer = window.setInterval(() => {
+      if (!document.hidden) void refresh();
+    }, 12000);
+  });
+  onUnmounted(() => {
+    active = false;
+    clearInterval(timer);
+  });
+  return {
+    catalog,
+    library,
+    project,
+    currentProject,
+    rows,
+    id,
+    session,
+    native,
+    title,
+    notice,
+    connection,
+    clipped,
+    creating,
+    sending,
+    draft,
+    draftKey,
+    select,
+    create,
+    send,
+    stop,
+    rename,
+    switchProject,
+    refreshLibrary,
+  };
 }

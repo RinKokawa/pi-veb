@@ -3,12 +3,20 @@ import { mkdir, realpath, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import lockfile from 'proper-lockfile';
 import type { ResourceLoader } from '@earendil-works/pi-coding-agent';
-import { Conversation, sessionTitle } from './conversation.js';
+import { Conversation, lineOf, sessionTitle } from './conversation.js';
 import { Fault } from './fault.js';
 import type { Catalog, Summary, ToolMode } from './protocol.js';
 
-export type PiSdk = Pick<typeof import('@earendil-works/pi-coding-agent'),
-  'createAgentSession' | 'createExtensionRuntime' | 'getAgentDir' | 'SessionManager' | 'SettingsManager'>;
+export type PiSdk = Pick<
+  typeof import('@earendil-works/pi-coding-agent'),
+  | 'createAgentSession'
+  | 'createExtensionRuntime'
+  | 'getAgentDir'
+  | 'SessionManager'
+  | 'SettingsManager'
+  | 'parseSessionEntries'
+  | 'loadSkills'
+>;
 
 // A Desk run must not recursively load the host's Desk extension, execute project
 // packages, or expose terminal-only UI hooks. Model discovery/auth still belong to Pi.
@@ -16,11 +24,16 @@ function deskResources(sdk: PiSdk): ResourceLoader {
   const extensions = { extensions: [], errors: [], runtime: sdk.createExtensionRuntime() };
   return {
     getExtensions: () => extensions,
-    getSkills: () => ({ skills: [], diagnostics: [] }), getPrompts: () => ({ prompts: [], diagnostics: [] }),
-    getThemes: () => ({ themes: [], diagnostics: [] }), getAgentsFiles: () => ({ agentsFiles: [] }),
-    getSystemPrompt: () => undefined, getSystemPromptSource: () => undefined,
-    getAppendSystemPrompt: () => [], getAppendSystemPromptSources: () => [],
-    extendResources() {}, async reload() {},
+    getSkills: () => ({ skills: [], diagnostics: [] }),
+    getPrompts: () => ({ prompts: [], diagnostics: [] }),
+    getThemes: () => ({ themes: [], diagnostics: [] }),
+    getAgentsFiles: () => ({ agentsFiles: [] }),
+    getSystemPrompt: () => undefined,
+    getSystemPromptSource: () => undefined,
+    getAppendSystemPrompt: () => [],
+    getAppendSystemPromptSources: () => [],
+    extendResources() {},
+    async reload() {},
   };
 }
 
@@ -28,33 +41,64 @@ type RecordEntry = { path: string; saved: Summary; live?: Conversation; loading?
 export class DeskStore {
   private records = new Map<string, RecordEntry>();
   private shutdown?: Promise<void>;
-  private constructor(private sdk: PiSdk, readonly cwd: string, readonly mode: ToolMode, private agentDir: string, private dir: string, private unlock: () => Promise<void>) {}
+  private constructor(
+    private sdk: PiSdk,
+    readonly cwd: string,
+    readonly mode: ToolMode,
+    private agentDir: string,
+    private dir: string,
+    private unlock: () => Promise<void>,
+  ) {}
 
-  static async start(sdk: PiSdk, workspace: string, mode: ToolMode, agentDir = sdk.getAgentDir()) {
+  static async start(
+    sdk: PiSdk,
+    workspace: string,
+    mode: ToolMode,
+    agentDir = sdk.getAgentDir(),
+    profile = 'default',
+  ) {
     const cwd = await realpath(workspace);
     if (!(await stat(cwd)).isDirectory()) throw new Error('Workspace must be a directory.');
     const identity = process.platform === 'win32' ? cwd.toLowerCase() : cwd;
-    const dir = join(agentDir, 'pi-vue-desk', 'sessions', createHash('sha256').update(identity).digest('hex'));
+    if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(profile)) throw new Error('无效会话配置名。');
+    const base = join(agentDir, 'pi-vue-desk');
+    const dir = join(
+      profile === 'default' ? base : join(base, 'profiles', profile),
+      'sessions',
+      createHash('sha256').update(identity).digest('hex'),
+    );
     await mkdir(dir, { recursive: true, mode: 0o700 });
     let lost = false;
     let store: DeskStore | undefined;
-    const release = await lockfile.lock(dir, { onCompromised() {
-      // Fail closed without crashing the Pi terminal hosting the extension.
-      lost = true;
-      void store?.close().catch(() => {});
-    } }).catch((err: NodeJS.ErrnoException) => {
-      if (err.code === 'ELOCKED') throw new Error('这个目录已在另一个 Desk 实例中打开，请使用那个实例。');
-      throw err;
-    });
-    const unlock = () => lost ? Promise.resolve() : release();
+    const release = await lockfile
+      .lock(dir, {
+        onCompromised() {
+          // Fail closed without crashing the Pi terminal hosting the extension.
+          lost = true;
+          void store?.close().catch(() => {});
+        },
+      })
+      .catch((err: NodeJS.ErrnoException) => {
+        if (err.code === 'ELOCKED') throw new Error('这个目录已在另一个 Desk 实例中打开，请使用那个实例。');
+        throw err;
+      });
+    const unlock = () => (lost ? Promise.resolve() : release());
     store = new DeskStore(sdk, cwd, mode, agentDir, dir, unlock);
     try {
       for (const s of await sdk.SessionManager.list(cwd, dir)) {
-        const saved = { id: s.id, title: sessionTitle(s.name, s.firstMessage === '(no messages)' ? '' : s.firstMessage), updated: s.modified.getTime(), busy: false };
+        const saved = {
+          id: s.id,
+          title: sessionTitle(s.name, s.firstMessage === '(no messages)' ? '' : s.firstMessage),
+          updated: s.modified.getTime(),
+          busy: false,
+        };
         store.records.set(s.id, { path: s.path, saved });
       }
       return store;
-    } catch (err) { await unlock(); throw err; }
+    } catch (err) {
+      await unlock();
+      throw err;
+    }
   }
 
   private requireOpen() {
@@ -62,7 +106,9 @@ export class DeskStore {
   }
   catalog(): Catalog {
     this.requireOpen();
-    const sessions = Array.from(this.records.values(), r => r.live?.summary() ?? r.saved).sort((a, b) => b.updated - a.updated);
+    const sessions = Array.from(this.records.values(), (r) => r.live?.summary() ?? r.saved).sort(
+      (a, b) => b.updated - a.updated,
+    );
     return { workspace: this.cwd, mode: this.mode, sessions };
   }
   async create(): Promise<Summary> {
@@ -76,29 +122,85 @@ export class DeskStore {
     this.records.set(saved.id, { path, saved });
     return saved;
   }
+  async fork(path: string, title: string): Promise<Summary> {
+    this.requireOpen();
+    if ((await stat(path)).size > 64 * 1024 * 1024)
+      throw new Fault(413, '此记录超过 64 MiB，请使用 Pi 终端继续。');
+    const manager = this.sdk.SessionManager.forkFrom(path, this.cwd, this.dir);
+    return this.saveCopy(manager, title);
+  }
+  private saveCopy(manager: ReturnType<PiSdk['SessionManager']['open']>, title: string) {
+    manager.appendSessionInfo(`${title.slice(0, 150)} · 副本`);
+    const saved = {
+      id: manager.getSessionId(),
+      title: manager.getSessionName()!,
+      updated: Date.now(),
+      busy: false,
+    };
+    this.records.set(saved.id, { path: manager.getSessionFile()!, saved });
+    return saved;
+  }
+  async forkDesk(id: string, through?: unknown) {
+    const r = this.records.get(id);
+    if (!r) throw new Fault(404, '没有这个会话。');
+    if (r.live?.summary().busy) throw new Fault(409, '请等待回复结束后再创建副本。');
+    const title = (r.live?.summary() ?? r.saved).title;
+    if (through === undefined) return this.fork(r.path, title);
+    if (typeof through !== 'number' || !Number.isSafeInteger(through) || through < 0)
+      throw new Fault(400, '无效消息。');
+    if ((await stat(r.path)).size > 64 * 1024 * 1024) throw new Fault(413, '会话文件过大。');
+    // A private manager changes its own leaf; the source live session keeps its branch.
+    const manager = this.sdk.SessionManager.open(r.path, this.dir, this.cwd);
+    const e = manager.getBranch().filter((e) => e.type === 'message' && lineOf(e.message))[through];
+    if (!e) throw new Fault(404, '消息不存在。');
+    manager.createBranchedSession(e.id);
+    return this.saveCopy(manager, title);
+  }
+  skills() {
+    return this.sdk
+      .loadSkills({ cwd: this.cwd, agentDir: this.agentDir, includeDefaults: true, skillPaths: [] })
+      .skills.map((s) => ({ name: s.name, description: s.description }));
+  }
   async open(id: string): Promise<Conversation> {
     this.requireOpen();
     const r = this.records.get(id);
     if (!r) throw new Fault(404, '找不到这个 Desk 会话。');
     if (r.live) return r.live;
-    return r.loading ??= this.load(r).then(c => (r.live = c)).finally(() => { r.loading = undefined; });
+    return (r.loading ??= this.load(r)
+      .then((c) => (r.live = c))
+      .finally(() => {
+        r.loading = undefined;
+      }));
   }
   private async load(r: RecordEntry) {
     const sessionManager = this.sdk.SessionManager.open(r.path, this.dir, this.cwd);
+    const tools =
+      this.mode === 'coding'
+        ? ['read', 'ls', 'find', 'grep', 'bash', 'edit', 'write']
+        : ['read', 'ls', 'find', 'grep'];
     const { session } = await this.sdk.createAgentSession({
-      cwd: this.cwd, agentDir: this.agentDir, sessionManager, resourceLoader: deskResources(this.sdk),
+      cwd: this.cwd,
+      agentDir: this.agentDir,
+      sessionManager,
+      resourceLoader: deskResources(this.sdk),
       settingsManager: this.sdk.SettingsManager.create(this.cwd, this.agentDir, { projectTrusted: false }),
-      tools: this.mode === 'coding' ? ['read', 'ls', 'find', 'grep', 'bash', 'edit', 'write'] : ['read', 'ls', 'find', 'grep'],
+      tools,
     });
-    return new Conversation(session, r.saved.updated);
+    return new Conversation(session, r.saved.updated, tools);
   }
-  close() { return this.shutdown ??= this.dispose(); }
+  close() {
+    return (this.shutdown ??= this.dispose());
+  }
   private async dispose() {
     try {
-      await Promise.allSettled(Array.from(this.records.values(), async r => {
-        const c = r.live ?? await r.loading;
-        await c?.close();
-      }));
-    } finally { await this.unlock(); }
+      await Promise.allSettled(
+        Array.from(this.records.values(), async (r) => {
+          const c = r.live ?? (await r.loading);
+          await c?.close();
+        }),
+      );
+    } finally {
+      await this.unlock();
+    }
   }
 }

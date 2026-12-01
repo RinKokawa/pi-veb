@@ -4,70 +4,119 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { extname } from 'node:path';
 import { DeskStore, type PiSdk } from './store.js';
 import { errorText, Fault } from './fault.js';
+import { PiLibrary } from './library.js';
+import { listFiles, previewFile, searchFiles } from './files.js';
+import { imagesOf } from './images.js';
+import { changes, diff } from './git-view.js';
 import type { ToolMode } from './protocol.js';
 
 const limit = 128 * 1024;
 const headers = {
-  'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
-  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+  'Cache-Control': 'no-store',
+  'Referrer-Policy': 'no-referrer',
+  'X-Content-Type-Options': 'nosniff',
+  'Content-Security-Policy':
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
 };
 function json(res: ServerResponse, status: number, data: unknown) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(data));
 }
-async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
-  if (req.headers['content-type']?.split(';')[0].trim() !== 'application/json') throw new Fault(415, 'Expected application/json.');
-  if (Number(req.headers['content-length']) > limit) throw new Fault(413, 'Message too large.');
+async function body(req: IncomingMessage, max = limit): Promise<Record<string, unknown>> {
+  if (req.headers['content-type']?.split(';')[0].trim() !== 'application/json')
+    throw new Fault(415, 'Expected application/json.');
+  if (Number(req.headers['content-length']) > max) throw new Fault(413, 'Message too large.');
   const chunks: Buffer[] = [];
   let bytes = 0;
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     bytes += chunk.length;
-    if (bytes > limit) { req.resume(); throw new Fault(413, 'Message too large.'); }
+    if (bytes > max) {
+      req.resume();
+      throw new Fault(413, 'Message too large.');
+    }
     chunks.push(chunk);
   }
   try {
     const data = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     if (data && typeof data === 'object' && !Array.isArray(data)) return data;
-  } catch { /* Return one predictable client error. */ }
+  } catch {
+    /* Return one predictable client error. */
+  }
   throw new Fault(400, 'Expected a JSON object.');
 }
 function text(value: unknown, max: number) {
-  if (typeof value !== 'string' || !value.trim() || value.length > max) throw new Fault(400, `Expected 1–${max} characters.`);
+  if (typeof value !== 'string' || !value.trim() || value.length > max)
+    throw new Fault(400, `Expected 1–${max} characters.`);
   return value.trim();
 }
 async function loadAssets() {
   const root = new URL('./public/', import.meta.url);
-  const names = ['index.html', 'favicon.svg', 'third-party.txt', ...(await readdir(new URL('assets/', root))).map(f => `assets/${f}`)];
-  const types: Record<string, string> = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
+  const names = [
+    'index.html',
+    'favicon.svg',
+    'third-party.txt',
+    ...(await readdir(new URL('assets/', root))).map((f) => `assets/${f}`),
+  ];
+  const types: Record<string, string> = {
+    '.js': 'text/javascript',
+    '.css': 'text/css',
+    '.html': 'text/html',
+    '.svg': 'image/svg+xml',
+    '.txt': 'text/plain',
+  };
   const files = new Map<string, { type: string; bytes: Buffer }>();
   for (const f of names) {
     const type = types[extname(f)];
-    if (type) files.set(f === 'index.html' ? '/' : `/${f}`, { type, bytes: await readFile(new URL(f, root)) });
+    if (type)
+      files.set(f === 'index.html' ? '/' : `/${f}`, { type, bytes: await readFile(new URL(f, root)) });
   }
   return files;
 }
-export interface Desk { url: string; close(): Promise<void> }
-export async function startDesk(options: { cwd: string; mode?: ToolMode; port?: number; agentDir?: string; sdk?: PiSdk }): Promise<Desk> {
+export interface Desk {
+  url: string;
+  close(): Promise<void>;
+}
+export async function startDesk(options: {
+  cwd: string;
+  mode?: ToolMode;
+  port?: number;
+  agentDir?: string;
+  piProjects?: boolean;
+  profile?: string;
+  sdk?: PiSdk;
+}): Promise<Desk> {
   const files = await loadAssets();
   // Native ESM in the CLI resolves its npm peer; a managed Pi install instead
   // passes the host-mapped SDK from the extension entrypoint (no physical peer).
-  const sdk = options.sdk ?? await import('@earendil-works/pi-coding-agent');
-  const store = await DeskStore.start(sdk, options.cwd, options.mode ?? 'read-only', options.agentDir);
+  const sdk = options.sdk ?? (await import('@earendil-works/pi-coding-agent'));
+  const mode = options.mode ?? 'read-only',
+    agentDir = options.agentDir ?? sdk.getAgentDir();
+  const primary = await DeskStore.start(sdk, options.cwd, mode, agentDir, options.profile);
+  const library = new PiLibrary(sdk, primary.cwd, agentDir, options.piProjects === true);
+  const stores = new Map<string, Promise<DeskStore>>([[library.home.id, Promise.resolve(primary)]]);
+  let stopping = false;
   const token = randomBytes(32).toString('base64url');
   const expected = Buffer.from(`Bearer ${token}`);
   let host = '';
   const server = createServer((req, res) => {
     for (const [key, value] of Object.entries(headers)) res.setHeader(key, value);
-    void handle(req, res).catch(err => {
-      if (res.destroyed || res.headersSent) { res.destroy(); return; }
-      json(res, err instanceof Fault ? err.status : 500, { error: err instanceof Fault ? err.message : 'Desk could not complete the request.' });
+    void handle(req, res).catch((err) => {
+      if (res.destroyed || res.headersSent) {
+        res.destroy();
+        return;
+      }
+      json(res, err instanceof Fault ? err.status : 500, {
+        error: err instanceof Fault ? err.message : 'Desk could not complete the request.',
+      });
       if (!(err instanceof Fault)) console.error('Pi Vue Desk:', errorText(err));
     });
   });
   async function handle(req: IncomingMessage, res: ServerResponse) {
     const origin = `http://${host}`;
-    if (req.headers.host !== host || (req.headers.origin !== undefined && req.headers.origin !== origin)) throw new Fault(403, 'Local Desk requests only.');
-    const path = new URL(req.url ?? '/', origin).pathname;
+    if (req.headers.host !== host || (req.headers.origin !== undefined && req.headers.origin !== origin))
+      throw new Fault(403, 'Local Desk requests only.');
+    const url = new URL(req.url ?? '/', origin),
+      path = url.pathname;
     if (!path.startsWith('/api/')) {
       const asset = files.get(path);
       if (req.method !== 'GET' || !asset) throw new Fault(404, 'Not found.');
@@ -75,12 +124,50 @@ export async function startDesk(options: { cwd: string; mode?: ToolMode; port?: 
       return res.end(asset.bytes);
     }
     const auth = Buffer.from(req.headers.authorization ?? '');
-    if (auth.length !== expected.length || !timingSafeEqual(auth, expected)) throw new Fault(401, '请用启动 Desk 时给出的完整链接重新打开。');
+    if (auth.length !== expected.length || !timingSafeEqual(auth, expected))
+      throw new Fault(401, '请用启动 Desk 时给出的完整链接重新打开。');
+    if (path === '/api/library' && req.method === 'GET')
+      return json(res, 200, await library.index(url.searchParams.get('refresh') === '1'));
+    if (path === '/api/projects' && req.method === 'POST') {
+      const data = await body(req);
+      return json(res, 200, await library.addFolder(text(data.folder, 2048)));
+    }
+    const project = await library.project(String(req.headers['x-desk-project'] ?? ''));
+    if (req.method === 'GET') {
+      const rel = url.searchParams.get('path') ?? '';
+      if (path === '/api/git/changes') return json(res, 200, await changes(project.path));
+      if (path === '/api/git/diff') return json(res, 200, await diff(project.path, rel));
+      if (path === '/api/files') return json(res, 200, await listFiles(project.path, rel));
+      if (path === '/api/files/search')
+        return json(res, 200, await searchFiles(project.path, url.searchParams.get('q') ?? ''));
+      if (path === '/api/files/preview') return json(res, 200, await previewFile(project.path, rel));
+      const native = /^\/api\/native\/(pi-[a-f0-9]{24})$/.exec(path);
+      if (native) return json(res, 200, await library.view(native[1], project.id));
+    }
+    if (stopping) throw new Fault(503, 'Desk 正在关闭。');
+    let opening = stores.get(project.id);
+    if (!opening) {
+      opening = DeskStore.start(sdk, project.path, mode, agentDir, options.profile).catch((err) => {
+        stores.delete(project.id);
+        throw new Fault(409, errorText(err));
+      });
+      stores.set(project.id, opening);
+    }
+    const store = await opening;
+    if (path === '/api/skills' && req.method === 'GET') return json(res, 200, store.skills());
     if (path === '/api/sessions') {
       if (req.method === 'GET') return json(res, 200, store.catalog());
-      if (req.method === 'POST') { await body(req); return json(res, 201, await store.create()); }
+      if (req.method === 'POST') {
+        const { from, through } = await body(req);
+        if (from === undefined) return json(res, 201, await store.create());
+        if (typeof from !== 'string') throw new Fault(400, '无效会话。');
+        if (!from.startsWith('pi-')) return json(res, 201, await store.forkDesk(from, through));
+        const r = await library.record(from, project.id);
+        return json(res, 201, await store.fork(r.file, r.title));
+      }
     }
-    const route = /^\/api\/sessions\/([\w-]+)(?:\/(events|messages|stop))?$/.exec(path);
+    const route =
+      /^\/api\/sessions\/([\w-]+)(?:\/(events|messages|stop|controls|info|system|compact))?$/.exec(path);
     if (!route) throw new Fault(404, 'Not found.');
     const [, id, action] = route;
     const conversation = await store.open(id);
@@ -89,19 +176,38 @@ export async function startDesk(options: { cwd: string; mode?: ToolMode; port?: 
       return json(res, 200, conversation.summary());
     }
     if (!action && req.method === 'GET') return json(res, 200, conversation.snapshot());
+    if (action === 'controls' && req.method === 'GET') return json(res, 200, await conversation.controls());
+    if (action === 'controls' && req.method === 'PATCH') {
+      const { kind, value } = await body(req);
+      await conversation.configure(kind, value);
+      return json(res, 200, { ok: true });
+    }
+    if (action === 'system' && req.method === 'GET') return json(res, 200, { text: conversation.system() });
+    if (action === 'info' && req.method === 'GET') return json(res, 200, conversation.info());
+    if (action === 'compact' && req.method === 'POST') {
+      await body(req);
+      await conversation.compact();
+      return json(res, 200, { ok: true });
+    }
     if (action === 'messages' && req.method === 'POST') {
-      await conversation.send(text((await body(req)).text, 32000));
+      const data = await body(req, 3 * 1024 * 1024);
+      await conversation.send(text(data.text, 32000), imagesOf(data.images));
       return json(res, 202, { ok: true });
     }
     if (action === 'stop' && req.method === 'POST') {
-      await body(req); await conversation.stop(); return json(res, 200, { ok: true });
+      await body(req);
+      await conversation.stop();
+      return json(res, 200, { ok: true });
     }
     if (action === 'events' && req.method === 'GET') {
       if (res.destroyed) return;
       res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8' });
-      const off = conversation.listen(event => {
+      const off = conversation.listen((event) => {
         if (res.destroyed) return;
-        if (res.writableLength > 1024 * 1024) { res.destroy(); return; } // slow tab can reconnect to a fresh snapshot
+        if (res.writableLength > 1024 * 1024) {
+          res.destroy();
+          return;
+        } // slow tab can reconnect to a fresh snapshot
         res.write(JSON.stringify(event) + '\n');
       });
       res.once('close', off);
@@ -112,17 +218,27 @@ export async function startDesk(options: { cwd: string; mode?: ToolMode; port?: 
   try {
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);
-      server.listen(options.port ?? 0, '127.0.0.1', () => { server.off('error', reject); resolve(); });
+      server.listen(options.port ?? 0, '127.0.0.1', () => {
+        server.off('error', reject);
+        resolve();
+      });
     });
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('No loopback port assigned.');
     host = `127.0.0.1:${address.port}`;
-  } catch (err) { await store.close(); throw err; }
+  } catch (err) {
+    await primary.close();
+    throw err;
+  }
   let closed: Promise<void> | undefined;
   const shutdown = async () => {
-    const drained = new Promise<void>(resolve => server.close(() => resolve()));
+    stopping = true;
+    const drained = new Promise<void>((resolve) => server.close(() => resolve()));
     server.closeAllConnections();
-    await Promise.all([drained, store.close()]);
+    await Promise.all([
+      drained,
+      Promise.allSettled(Array.from(stores.values(), async (s) => (await s).close())),
+    ]);
   };
-  return { url: `http://${host}/#key=${token}`, close: () => closed ??= shutdown() };
+  return { url: `http://${host}/#key=${token}`, close: () => (closed ??= shutdown()) };
 }

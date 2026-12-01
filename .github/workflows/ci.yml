@@ -16,6 +16,12 @@ jobs:
       - run: npm test
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: workbench-screenshots
+          path: test-results/ui/
+          if-no-files-found: ignore
       - run: npm run test:package
       - name: Verify Git installs contain the current build
         run: test -z "$(git status --porcelain -- dist)"

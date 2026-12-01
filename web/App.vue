@@ -1,85 +1,633 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
-import { openTab } from './api';
-import { useDesk } from './useDesk';
-
-const { catalog, id, session, title, notice, connection, creating, pending, draft, select, create, send, stop, rename } = useDesk();
-const stream = ref<HTMLElement>();
-const follow = ref(true);
-const editing = ref(false);
-const name = ref('');
-const nameInput = ref<HTMLInputElement>();
-const canSend = computed(() => session.value?.model && !connection.value && !pending.value.has(id.value) && draft.value.trim());
-const roles = { user: '你', assistant: 'Pi', tool: '工具' } as const;
-function trackScroll() {
-  const el = stream.value;
-  if (el) follow.value = el.scrollHeight - el.clientHeight - el.scrollTop < 64;
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import {
+  PanelLeft,
+  PanelRight,
+  History,
+  Pencil,
+  FileText,
+  Wrench,
+  Info as InfoIcon,
+  Folder,
+  ChevronDown,
+  Copy,
+  ExternalLink,
+  Download,
+  GitFork,
+  X,
+  ArrowDown,
+  Check,
+} from '@lucide/vue';
+import Sidebar from './Sidebar.vue';
+import Composer from './Composer.vue';
+import Sheet from './Sheet.vue';
+import MarkdownBody from './MarkdownBody.vue';
+import FilePane from './FilePane.vue';
+import { api, openTab } from './api';
+import { useDesk, describe } from './useDesk';
+import type { Controls, Info, NativeView, Project } from '../src/protocol';
+const {
+  catalog,
+  library,
+  project,
+  currentProject,
+  rows,
+  id,
+  session,
+  native,
+  title,
+  notice,
+  connection,
+  clipped,
+  creating,
+  sending,
+  draft,
+  draftKey,
+  select,
+  create,
+  send,
+  stop,
+  rename,
+  switchProject,
+  refreshLibrary,
+} = useDesk();
+const rootName = computed(() => catalog.value?.workspace.split(/[\\/]/).filter(Boolean).at(-1) || '当前项目');
+const compactLayout = matchMedia('(max-width: 860px)');
+const side = ref(!compactLayout.matches);
+const sidebar = ref<InstanceType<typeof Sidebar>>();
+const fileOpen = ref(false),
+  fileWide = ref(false),
+  filePath = ref(''),
+  tabs = ref<string[]>([]);
+const showFile = (p: string) => {
+  if (!tabs.value.includes(p)) tabs.value.push(p);
+  filePath.value = p;
+  fileOpen.value = true;
+  if (compactLayout.matches) side.value = false;
+};
+function closeFile(p: string) {
+  tabs.value = tabs.value.filter((s) => s !== p);
+  if (filePath.value === p) filePath.value = tabs.value.at(-1) || '';
+  if (!filePath.value) fileOpen.value = false;
 }
-watch(id, () => { follow.value = true; editing.value = false; });
-watch(() => [session.value?.messages.length, session.value?.partial], async () => {
-  if (!follow.value) return;
-  await nextTick();
-  if (stream.value) stream.value.scrollTop = stream.value.scrollHeight;
-});
-async function startRename() {
-  name.value = title.value; editing.value = true;
-  await nextTick(); nameInput.value?.select();
+function fileMention(p: string) {
+  if (native.value) {
+    notice.value = '请先在 Desk 副本中继续。';
+    return;
+  }
+  draft.value += (draft.value ? ' ' : '') + '@' + p + ' ';
+  if (compactLayout.matches) fileOpen.value = false;
 }
-async function saveName() { if (name.value.trim() && await rename(name.value.trim())) editing.value = false; }
-function onKey(event: KeyboardEvent) {
-  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
-    event.preventDefault(); if (canSend.value) void send();
+function choose(s: string) {
+  select(s);
+  if (compactLayout.matches) side.value = false;
+}
+async function newSession() {
+  if (await create()) {
+    if (compactLayout.matches) side.value = false;
   }
 }
+watch(project, () => {
+  tabs.value = [];
+  filePath.value = '';
+  fileOpen.value = false;
+});
+const panel = ref(''),
+  loading = ref(false),
+  panelError = ref(''),
+  query = ref(''),
+  name = ref('');
+const controls = ref<Controls | null>(null),
+  info = ref<Info | null>(null),
+  system = ref(''),
+  skills = ref<{ name: string; description: string }[]>([]);
+const panelNames: Record<string, string> = {
+  changes: 'Git 变更',
+  projects: '打开项目',
+  models: '模型',
+  thinking: '推理级别',
+  tools: '工具定义与预设',
+  system: '系统提示词',
+  info: '会话信息',
+  skills: '技能',
+  settings: '设置',
+  history: '完整历史',
+  rename: '重命名会话',
+  compact: '压缩上下文',
+  actions: '会话操作',
+};
+const gitRows = ref<{ path: string; status: string }[]>([]),
+  patch = ref('');
+async function readDiff(path: string) {
+  const n = ++serial;
+  loading.value = true;
+  panelError.value = '';
+  try {
+    const v = await api<{ text: string; truncated: boolean }>('git/diff?path=' + encodeURIComponent(path));
+    if (n === serial) patch.value = v.text + (v.truncated ? '\n…（截断）' : '') || '没有文本差异';
+  } catch (e) {
+    if (n === serial) panelError.value = describe(e);
+  } finally {
+    if (n === serial) loading.value = false;
+  }
+}
+let serial = 0;
+function closePanel() {
+  serial++;
+  panel.value = '';
+  loading.value = false;
+  panelError.value = '';
+}
+watch([project, id], () => {
+  closePanel();
+  controls.value = null;
+});
+async function show(which: string) {
+  if (['models', 'thinking', 'tools', 'system', 'info', 'compact'].includes(which)) {
+    if (native.value) {
+      notice.value = '这是 Pi 的只读记录。请先点击「在 Desk 副本中继续」。';
+      return;
+    }
+    if (!id.value && !(await create())) return;
+  }
+  const n = ++serial;
+  panel.value = which;
+  query.value = '';
+  name.value = title.value;
+  panelError.value = '';
+  loading.value = true;
+  try {
+    const path = `sessions/${id.value}/`;
+    if (['models', 'thinking', 'tools'].includes(which)) {
+      const v = await api<Controls>(path + 'controls');
+      if (n === serial) controls.value = v;
+    } else if (which === 'system') {
+      const v = await api<{ text: string }>(path + 'system');
+      if (n === serial) system.value = v.text;
+    } else if (which === 'info') {
+      const v = await api<Info>(path + 'info');
+      if (n === serial) info.value = v;
+    } else if (which === 'skills') {
+      const v = await api<{ name: string; description: string }[]>('skills');
+      if (n === serial) skills.value = v;
+    } else if (which === 'changes') {
+      patch.value = '';
+      const v = await api<{ path: string; status: string }[]>('git/changes');
+      if (n === serial) gitRows.value = v;
+    } else if (which === 'projects') await refreshLibrary();
+  } catch (e) {
+    if (n === serial) panelError.value = describe(e);
+  } finally {
+    if (n === serial) loading.value = false;
+  }
+}
+const folderPath = ref('');
+async function addFolder() {
+  try {
+    const p = await api<Project>('projects', 'POST', { folder: folderPath.value.trim() });
+    folderPath.value = '';
+    await refreshLibrary();
+    closePanel();
+    await switchProject(p.id);
+  } catch (e) {
+    notice.value = describe(e);
+    closePanel();
+  }
+}
+async function configure(kind: string, value: string) {
+  const scope = id.value;
+  loading.value = true;
+  try {
+    await api(`sessions/${scope}/controls`, 'PATCH', { kind, value });
+    if (id.value === scope) {
+      controls.value = await api<Controls>(`sessions/${scope}/controls`);
+      closePanel();
+    }
+  } catch (e) {
+    panelError.value = describe(e);
+  } finally {
+    loading.value = false;
+  }
+}
+const preset = computed(() => session.value?.preset || 'configured');
+async function compact() {
+  if (!id.value) return;
+  closePanel();
+  try {
+    await api(`sessions/${id.value}/compact`, 'POST', {});
+    notice.value = '上下文已压缩。';
+  } catch (e) {
+    notice.value = describe(e);
+  }
+}
+async function fork() {
+  if (!id.value) return;
+  const from = id.value;
+  closePanel();
+  await create(from);
+}
+async function reference(key: string) {
+  const scope = draftKey.value;
+  try {
+    const v = await api<NativeView>((key.startsWith('pi-') ? 'native/' : 'sessions/') + key);
+    if (scope !== draftKey.value) return;
+    const row = rows.value.find((r) => r.id === key);
+    const excerpt = v.messages
+      .slice(-8)
+      .map((m) => `${m.role}: ${m.text.slice(0, 1800)}`)
+      .join('\n')
+      .slice(-6000);
+    draft.value =
+      draft.value.replace(/#[^\s#]*$/, '') + `\n[引用历史：${row?.title || key}]\n${excerpt}\n[/引用历史]\n`;
+  } catch (e) {
+    notice.value = describe(e);
+  }
+}
+async function saveName() {
+  if (await rename(name.value.trim())) closePanel();
+}
+function exportChat() {
+  const s = session.value;
+  if (!s) return;
+  const body =
+    `# ${s.title}\n\n` +
+    s.messages
+      .map((m) => `## ${{ assistant: 'Pi', user: '你', tool: '工具' }[m.role]}\n\n${m.text}`)
+      .join('\n\n');
+  const url = URL.createObjectURL(new Blob([body], { type: 'text/markdown;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = (s.title.replace(/[<>:"/\\|?*\x00-\x1f]/g, '-').slice(0, 72) || 'session') + '.md';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+async function copy(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    notice.value = '已复制。';
+  } catch {
+    notice.value = '浏览器未允许访问剪贴板。';
+  }
+}
+function command(c: string) {
+  if (c === 'new') void newSession();
+  else if (c === 'export') exportChat();
+  else void show(c === 'model' ? 'models' : c);
+}
+function pref(key: string, fallback: string) {
+  try {
+    return localStorage.getItem('desk.ui.' + key) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+const theme = ref(pref('theme', 'system')),
+  wide = ref(pref('width', 'normal') === 'wide'),
+  modifier = ref(pref('enter', 'enter') === 'modifier');
+watch(
+  [theme, wide, modifier],
+  () => {
+    document.documentElement.dataset.theme = theme.value;
+    try {
+      for (const [k, v] of Object.entries({
+        theme: theme.value,
+        width: wide.value ? 'wide' : 'normal',
+        enter: modifier.value ? 'modifier' : 'enter',
+      }))
+        localStorage.setItem('desk.ui.' + k, v);
+    } catch {}
+  },
+  { immediate: true },
+);
+const messages = computed(() => session.value?.messages ?? []),
+  welcome = computed(() => !native.value && !messages.value.length && !session.value?.busy);
+const stream = ref<HTMLElement>(),
+  follow = ref(true);
+function bottom() {
+  if (stream.value) stream.value.scrollTop = stream.value.scrollHeight;
+}
+watch(id, () => {
+  follow.value = true;
+});
+watch(
+  () => [messages.value.length, session.value?.partial],
+  async () => {
+    if (follow.value) {
+      await nextTick();
+      bottom();
+    }
+  },
+);
+function track() {
+  const e = stream.value;
+  if (e) follow.value = e.scrollHeight - e.scrollTop - e.clientHeight < 72;
+}
+function jump(i: number) {
+  closePanel();
+  nextTick(() => document.getElementById('msg-' + i)?.scrollIntoView({ block: 'center' }));
+}
+const stamp = (n?: number) =>
+  n ? new Date(n).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : '';
+function key(e: KeyboardEvent) {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    side.value = true;
+    nextTick(() => sidebar.value?.startSearch());
+  } else if (e.key === 'Escape' && !panel.value && compactLayout.matches) {
+    side.value = false;
+    fileOpen.value = false;
+  }
+}
+function layout(e: MediaQueryListEvent) {
+  side.value = !e.matches;
+}
+onMounted(() => {
+  window.addEventListener('keydown', key);
+  compactLayout.addEventListener('change', layout);
+});
+onUnmounted(() => {
+  window.removeEventListener('keydown', key);
+  compactLayout.removeEventListener('change', layout);
+});
 </script>
-
 <template>
-  <div class="desk">
-    <aside>
-      <header class="brand"><span class="mark" aria-hidden="true">π</span><div><strong>Pi Vue Desk</strong><small>本地工作台</small></div></header>
-      <button class="new primary" :disabled="creating || !catalog" @click="create">＋ 新建会话</button>
-      <h2 class="caption">会话 <span>{{ catalog?.sessions.length ?? 0 }}</span></h2>
-      <nav aria-label="会话列表">
-        <button v-for="row in catalog?.sessions" :key="row.id" class="session-link" :aria-current="row.id === id ? 'page' : undefined" :title="row.title" @click="select(row.id)">
-          <span class="dot" :class="{ live: row.busy }" aria-hidden="true"></span><span class="ellipsis">{{ row.title }}</span><span v-if="row.busy" class="sr">生成中</span>
-        </button>
-        <p v-if="catalog && !catalog.sessions.length" class="hint">还没有会话</p>
-      </nav>
-      <footer v-if="catalog"><small>工作目录</small><code :title="catalog.workspace">{{ catalog.workspace }}</code></footer>
-    </aside>
+  <div class="desk" :class="{ 'has-side': side, 'wide-chat': wide, 'wide-file': fileWide && fileOpen }">
+    <button v-if="side" class="scrim" aria-label="收起导航" @click="side = false"></button>
+    <Sidebar
+      v-if="side"
+      ref="sidebar"
+      :root="catalog?.workspace || ''"
+      :rows="rows"
+      :id="id"
+      :file="filePath"
+      :creating="creating"
+      @panel="show"
+      @file="showFile"
+      @select="choose"
+      @create="newSession"
+      @close="side = false"
+    />
     <main>
-      <header class="bar">
-        <div class="heading">
-          <small>{{ catalog?.mode === 'coding' ? '编码工具 · 可执行命令' : '只读工具' }}</small>
-          <form v-if="editing" class="rename" @submit.prevent="saveName"><input ref="nameInput" v-model="name" maxlength="160" aria-label="会话名称" @keydown.esc="editing = false" /><button :disabled="!name.trim()">保存</button><button type="button" @click="editing = false">取消</button></form>
-          <h1 v-else :title="title">{{ id ? title : '工作台' }}</h1>
+      <header class="topbar">
+        <button class="square" :aria-label="side ? '隐藏侧边栏' : '显示侧边栏'" @click="side = !side">
+          <PanelLeft />
+        </button>
+        <div class="bar-actions">
+          <button :disabled="!messages.length" @click="show('history')"><History />完整历史</button
+          ><button :disabled="!id || native" aria-label="重命名" @click="show('rename')">
+            <Pencil />标题</button
+          ><button :disabled="!session" @click="show('actions')"><GitFork />会话</button
+          ><button title="系统提示词" @click="show('system')"><FileText />系统</button
+          ><button title="工具定义" @click="show('tools')"><Wrench />工具</button>
         </div>
-        <div v-if="session && !editing" class="actions"><button @click="startRename">重命名</button><button @click="openTab">新标签打开</button></div>
+        <span class="spacer" /><button
+          title="会话信息"
+          aria-label="会话信息"
+          :disabled="!id || native"
+          @click="show('info')"
+        >
+          <InfoIcon /></button
+        ><button class="square" title="显示文件面板" aria-label="显示文件面板" @click="fileOpen = !fileOpen">
+          <PanelRight />
+        </button>
       </header>
-      <div v-if="notice" class="banner" role="alert">{{ notice }} <button aria-label="关闭提示" @click="notice = ''">×</button></div>
-      <p v-if="connection" class="banner" role="status">{{ connection }}</p>
-      <section ref="stream" class="transcript" aria-label="聊天记录" @scroll="trackScroll">
-        <div v-if="!session?.messages.length && !session?.busy" class="empty">
-          <small>PI VUE DESK</small><h2>{{ id ? '这次想做什么？' : '从一个会话开始' }}</h2>
-          <p>{{ id ? '发送第一条消息，它也会成为这个标签页的标题。' : '新建会话，或从列表中继续之前的对话。' }}</p>
+      <h1 class="sr">{{ id ? title : '工作台' }}</h1>
+      <div v-if="notice" class="notice" role="status">
+        {{ notice }}<button aria-label="关闭提示" @click="notice = ''"><X /></button>
+      </div>
+      <small v-if="connection" class="status">{{ connection }}</small>
+      <section v-if="!welcome" ref="stream" class="transcript" aria-label="聊天记录" @scroll="track">
+        <div class="chat-column">
+          <p v-if="clipped" class="status">大记录：以下仅是最近片段，不代表完整活动分支。</p>
+          <article v-for="(m, i) in messages" :id="'msg-' + i" :key="i" :class="['message', m.role]">
+            <details v-if="m.role === 'tool'">
+              <summary><Wrench />{{ m.text.split('\n', 1)[0] }}</summary>
+              <pre>{{ m.text }}</pre>
+            </details>
+            <div v-else-if="m.role === 'user'" class="user-bubble">{{ m.text }}</div>
+            <MarkdownBody v-else :text="m.text" />
+            <div class="msg-foot">
+              <time>{{ stamp(m.at) }}</time
+              ><button title="复制消息" aria-label="复制消息" @click="copy(m.text)"><Copy />复制</button
+              ><button
+                v-if="!native"
+                title="从此条创建独立副本"
+                :disabled="!!session?.busy || creating"
+                @click="create(id, i)"
+              >
+                <GitFork />从此分叉
+              </button>
+            </div>
+          </article>
+          <article v-if="session?.busy" class="message assistant live">
+            <MarkdownBody :text="session.partial || '…'" /><small>Pi · 生成中</small>
+          </article>
         </div>
-        <article v-for="(line, index) in session?.messages" :key="index" :class="line.role">
-          <details v-if="line.role === 'tool'"><summary>工具 · {{ line.text.split('\n', 1)[0] }}</summary><pre>{{ line.text }}</pre></details>
-          <template v-else><strong>{{ roles[line.role] }}</strong><pre>{{ line.text }}</pre></template>
-        </article>
-        <article v-if="session?.busy" class="assistant"><strong>Pi · 生成中</strong><pre>{{ session.partial || '…' }}</pre></article>
       </section>
-      <section v-if="session" class="composer">
-        <p v-if="session.error" class="error" role="alert">{{ session.error }}</p>
-        <p v-if="!session.model" class="error" role="status">没有可用模型。请在 Pi 终端配置凭据和默认模型，再重新启动 Desk。</p>
-        <form @submit.prevent="send">
-          <textarea v-model="draft" aria-label="消息" placeholder="输入消息…" maxlength="32000" rows="3" @keydown="onKey"></textarea>
-          <div class="compose-row"><small :title="session.model ?? ''">{{ session.model ?? '未配置模型' }} · Shift+Enter 换行</small>
-            <button v-if="session.busy" type="button" class="stop" @click="stop">停止生成</button>
-            <button v-else class="primary" :disabled="!canSend">发送</button>
-          </div>
-        </form>
+      <div v-if="!follow && !welcome" class="to-bottom">
+        <button @click="bottom"><ArrowDown /> 回到最新</button>
+      </div>
+      <section class="stage" :class="{ welcome }">
+        <div class="compose-column">
+          <template v-if="welcome"
+            ><div class="identity">
+              <img src="/favicon.svg" alt="" />
+              <div><b>Pi Vue Desk</b><small>web v0.2.0 · Pi SDK</small></div>
+            </div>
+            <button class="workspace-chip" :title="catalog?.workspace" @click="show('projects')">
+              <Folder />{{ rootName }}<ChevronDown /></button
+          ></template>
+          <p v-if="session?.error" class="status" role="alert">{{ session.error }}</p>
+          <template v-if="native"
+            ><div class="native-bar">
+              <span>Pi 历史 · 原记录只读</span
+              ><button :disabled="creating || !session" @click="fork"><GitFork />在 Desk 副本中继续</button>
+            </div></template
+          >
+          <Composer
+            v-else
+            v-model="draft"
+            :scope="draftKey"
+            :rows="rows"
+            :model="session?.model ?? null"
+            :thinking="session?.thinking ?? ''"
+            :preset="preset"
+            :busy="!!session?.busy"
+            :waiting="!catalog || !!connection || sending || creating"
+            :modifier="modifier"
+            :submit="send"
+            @panel="show"
+            @command="command"
+            @reference="reference"
+            @stop="stop"
+            @error="notice = $event"
+          />
+        </div>
       </section>
     </main>
+    <FilePane
+      v-if="fileOpen"
+      :path="filePath"
+      :tabs="tabs"
+      :root="catalog?.workspace || ''"
+      :wide="fileWide"
+      @select="showFile"
+      @remove="closeFile"
+      @wide="fileWide = !fileWide"
+      @close="fileOpen = false"
+      @mention="fileMention"
+    />
+    <Sheet v-if="panel" :key="panel" :title="panelNames[panel] || panel" @close="closePanel"
+      ><p v-if="loading">读取中…</p>
+      <p v-else-if="panelError" class="status" role="alert">{{ panelError }}</p>
+      <template v-else-if="panel === 'projects'"
+        ><input v-model="query" class="filter" placeholder="查找项目…" aria-label="筛选项目" /><button
+          v-for="p in library?.projects.filter((p) => p.path.toLowerCase().includes(query.toLowerCase()))"
+          :key="p.id"
+          class="choice"
+          @click="
+            closePanel();
+            switchProject(p.id);
+          "
+        >
+          <Folder /><span
+            ><b>{{ p.name }}</b
+            ><small>{{ p.path }}</small></span
+          ><Check v-if="p.id === currentProject" />
+        </button>
+        <form class="dialog-form" @submit.prevent="addFolder">
+          <label
+            >打开启动目录内的子项目<input
+              v-model="folderPath"
+              class="filter"
+              aria-label="子项目相对路径"
+              placeholder="相对路径，例如 web" /></label
+          ><button :disabled="!folderPath.trim()">打开子项目</button>
+        </form>
+        <p v-if="!library?.wide" class="muted">
+          未授权访问其他目录。启动时加 --pi-projects 可选择其他 Pi 历史项目。
+        </p></template
+      >
+      <template v-else-if="panel === 'changes'"
+        ><template v-if="patch"
+          ><button class="accent" @click="patch = ''">返回变更列表</button>
+          <pre class="system">{{ patch }}</pre></template
+        ><template v-else
+          ><p v-if="!gitRows.length">工作区没有可显示的变更。</p>
+          <button v-for="f in gitRows" :key="f.path" class="choice" @click="readDiff(f.path)">
+            <code>{{ f.status }}</code
+            >{{ f.path }}
+          </button></template
+        ></template
+      >
+      <template v-else-if="panel === 'models' && controls"
+        ><input v-model="query" class="filter" aria-label="查找模型" placeholder="按模型或提供方搜索…" />
+        <p v-if="!controls.models.length">Pi 没有已认证的模型。请在终端使用 /login 或配置 models.json。</p>
+        <button
+          v-for="m in controls.models.filter((m) =>
+            (m.key + ' ' + m.label).toLowerCase().includes(query.toLowerCase()),
+          )"
+          :key="m.key"
+          class="choice"
+          @click="configure('model', m.key)"
+        >
+          <span
+            ><b>{{ m.label || m.key }}</b
+            ><small>{{ m.key }}</small></span
+          ><Check v-if="m.key === controls.model" /></button
+      ></template>
+      <template v-else-if="panel === 'thinking' && controls"
+        ><button v-for="l in controls.levels" :key="l" class="choice" @click="configure('thinking', l)">
+          {{ l }}<Check v-if="l === controls.thinking" /></button
+      ></template>
+      <template v-else-if="panel === 'tools' && controls"
+        ><div class="button-row">
+          <button v-for="p in ['configured', 'read-only', 'none']" :key="p" @click="configure('tools', p)">
+            {{ p }}
+          </button>
+        </div>
+        <p class="muted">工具受服务启动权限限制。当前启用：{{ controls.activeTools.join(', ') || '无' }}</p>
+        <details v-for="t in controls.tools" :key="t.name">
+          <summary>{{ t.name }}</summary>
+          <p>{{ t.description }}</p>
+        </details></template
+      >
+      <pre v-else-if="panel === 'system'" class="system">{{ system }}</pre>
+      <dl v-else-if="panel === 'info' && info">
+        <dt>模型</dt>
+        <dd>{{ session?.model || '未配置' }}</dd>
+        <dt>消息 / 工具调用</dt>
+        <dd>{{ info.messages }} / {{ info.toolCalls }}</dd>
+        <dt>输入 / 输出 tokens</dt>
+        <dd>{{ info.input }} / {{ info.output }}</dd>
+        <dt>上下文</dt>
+        <dd>{{ info.context ?? '—' }} / {{ info.window ?? '—' }}</dd>
+        <dt>预估费用</dt>
+        <dd>${{ info.cost.toFixed(4) }}</dd>
+      </dl>
+      <template v-else-if="panel === 'skills'"
+        ><p class="muted">Pi 在磁盘上发现的技能。仅作索引，此客户端不会自动执行技能或扩展。</p>
+        <p v-if="!skills.length">未发现技能。</p>
+        <details v-for="s in skills" :key="s.name">
+          <summary>{{ s.name }}</summary>
+          <p>{{ s.description }}</p>
+        </details></template
+      >
+      <template v-else-if="panel === 'settings'"
+        ><label class="setting"
+          >外观<select v-model="theme">
+            <option value="system">跟随系统</option>
+            <option value="light">浅色</option>
+            <option value="dark">深色</option>
+          </select></label
+        ><label class="setting">宽版对话<input v-model="wide" type="checkbox" /></label
+        ><label class="setting">使用 Ctrl / ⌘ + Enter 发送<input v-model="modifier" type="checkbox" /></label>
+        <p class="muted">仅保存到当前浏览器。当前实例：{{ catalog?.mode }} · 仅本机。</p></template
+      >
+      <template v-else-if="panel === 'history'"
+        ><input v-model="query" class="filter" placeholder="查找消息内容…" aria-label="查找消息" /><template
+          v-for="(m, i) in messages"
+          :key="i"
+          ><button v-if="m.text.toLowerCase().includes(query.toLowerCase())" class="choice" @click="jump(i)">
+            <small>{{ i + 1 }} · {{ m.role }}</small
+            ><span class="ell">{{ m.text.slice(0, 140) }}</span>
+          </button></template
+        ></template
+      >
+      <form v-else-if="panel === 'rename'" class="dialog-form" @submit.prevent="saveName">
+        <input v-model="name" autofocus aria-label="会话名称" class="filter" maxlength="160" /><button
+          class="accent"
+          :disabled="!name.trim()"
+        >
+          保存
+        </button>
+      </form>
+      <template v-else-if="panel === 'compact'"
+        ><p>用当前模型压缩对话上下文。此操作会发起模型请求，可能产生费用；不会删除聊天记录。</p>
+        <button class="accent" :disabled="!messages.length || session?.busy" @click="compact">
+          确认压缩
+        </button></template
+      >
+      <template v-else-if="panel === 'actions'"
+        ><button
+          class="choice"
+          @click="
+            openTab();
+            closePanel();
+          "
+        >
+          <ExternalLink />新标签打开</button
+        ><button class="choice" @click="fork"><GitFork />创建独立副本</button
+        ><button
+          class="choice"
+          @click="
+            exportChat();
+            closePanel();
+          "
+        >
+          <Download />导出 Markdown
+        </button></template
+      >
+    </Sheet>
   </div>
 </template>

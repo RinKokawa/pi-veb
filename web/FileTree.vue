@@ -1,0 +1,131 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import {
+  ChevronDown,
+  ChevronRight,
+  FileText,
+  Folder,
+  FolderOpen,
+  RefreshCw,
+  Search,
+  GitBranch,
+} from '@lucide/vue';
+import type { FileItem } from '../src/protocol';
+import { api } from './api';
+const props = defineProps<{ root: string; active: string }>();
+const emit = defineEmits<{ open: [path: string]; changes: [] }>();
+const expanded = ref(new Set<string>()),
+  cache = ref<Record<string, FileItem[]>>({}),
+  open = ref(true),
+  search = ref(false),
+  q = ref('');
+const hits = ref<FileItem[]>([]),
+  error = ref('');
+let generation = 0;
+async function read(path: string) {
+  const g = generation;
+  try {
+    const list = await api<FileItem[]>('files?path=' + encodeURIComponent(path));
+    if (g === generation) cache.value[path] = list;
+  } catch (e) {
+    if (g === generation) error.value = (e as Error).message;
+  }
+}
+function refresh() {
+  generation++;
+  error.value = '';
+  cache.value = {};
+  expanded.value.clear();
+  if (props.root) void read('');
+}
+watch(() => props.root, refresh, { immediate: true });
+watch([q, () => props.root], ([s], _, cleanup) => {
+  let current = true;
+  hits.value = [];
+  if (!s.trim()) return;
+  const timer = setTimeout(() => {
+    void api<FileItem[]>('files/search?q=' + encodeURIComponent(s))
+      .then((v) => {
+        if (current) hits.value = v;
+      })
+      .catch((e) => {
+        if (current) error.value = e.message;
+      });
+  }, 160);
+  cleanup(() => {
+    current = false;
+    clearTimeout(timer);
+  });
+});
+const entries = computed(() => {
+  const out: { item: FileItem; depth: number }[] = [];
+  function add(path: string, depth: number) {
+    for (const item of cache.value[path] ?? []) {
+      out.push({ item, depth });
+      if (item.directory && expanded.value.has(item.path)) add(item.path, depth + 1);
+    }
+  }
+  if (q.value.trim()) return hits.value.map((item) => ({ item, depth: 0 }));
+  add('', 0);
+  return out;
+});
+async function choose(item: FileItem) {
+  if (!item.directory) {
+    emit('open', item.path);
+    return;
+  }
+  if (expanded.value.has(item.path)) expanded.value.delete(item.path);
+  else {
+    expanded.value.add(item.path);
+    if (!cache.value[item.path]) await read(item.path);
+  }
+}
+</script>
+<template>
+  <section class="tree">
+    <div class="tree-head">
+      <button class="grow" :aria-expanded="open" @click="open = !open">
+        <component :is="open ? ChevronDown : ChevronRight" />文件</button
+      ><button title="Git 变更文件" aria-label="Git 变更文件" @click="emit('changes')"><GitBranch /></button
+      ><button title="刷新文件列表" aria-label="刷新文件列表" @click="refresh"><RefreshCw /></button
+      ><button
+        title="搜索文件"
+        aria-label="搜索文件"
+        @click="
+          search = !search;
+          q = '';
+          open = true;
+        "
+      >
+        <Search />
+      </button>
+    </div>
+    <div v-if="open" class="tree-body">
+      <div class="rootpath" :title="root" dir="rtl">
+        <bdi>{{ root || '…' }}</bdi>
+      </div>
+      <input
+        v-if="search"
+        v-model="q"
+        class="filter"
+        aria-label="按文件名搜索"
+        placeholder="按文件名搜索…"
+      /><small v-if="error">{{ error }}</small>
+      <button
+        v-for="{ item, depth } in entries"
+        :key="item.path"
+        class="file-row"
+        :class="{ selected: active === item.path }"
+        :title="item.path"
+        @click="choose(item)"
+      >
+        <span aria-hidden="true" class="indent">{{ '　'.repeat(Math.min(depth, 8)) }}</span
+        ><component :is="item.directory ? (expanded.has(item.path) ? FolderOpen : Folder) : FileText" /><span
+          class="ell"
+          >{{ q ? item.path : item.name }}</span
+        >
+      </button>
+      <small v-if="!entries.length && !error">{{ q ? '没有匹配的文件' : '此目录没有可显示的文件' }}</small>
+    </div>
+  </section>
+</template>

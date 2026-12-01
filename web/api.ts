@@ -7,8 +7,13 @@ let token = supplied;
 try {
   if (supplied) sessionStorage.setItem(storageKey, supplied);
   else token = sessionStorage.getItem(storageKey);
-} catch { /* Private browsing can disable storage. Keep this page usable. */ }
-if (supplied) { link.hash = ''; history.replaceState(null, '', link); }
+} catch {
+  /* Private browsing can disable storage. Keep this page usable. */
+}
+if (supplied) {
+  link.hash = '';
+  history.replaceState(null, '', link);
+}
 
 export function openTab() {
   const url = new URL(location.href);
@@ -16,19 +21,35 @@ export function openTab() {
   window.open(url.href, '_blank', 'noopener,noreferrer');
 }
 export class ApiError extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
 }
 async function request(path: string, options: RequestInit = {}) {
   if (!token) throw new ApiError(401, '请从终端用带有 #key 的完整 Desk 链接打开。');
+  const project = new URL(location.href).searchParams.get('project');
   const res = await fetch(`/api/${path}`, {
-    ...options, headers: { Authorization: `Bearer ${token}`, ...(options.body ? { 'Content-Type': 'application/json' } : {}) },
-    cache: 'no-store', credentials: 'omit', redirect: 'error',
+    ...options,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(project ? { 'X-Desk-Project': project } : {}),
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+    },
+    cache: 'no-store',
+    credentials: 'omit',
+    redirect: 'error',
   });
-  if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({}))).error ?? `HTTP ${res.status}`);
+  if (!res.ok)
+    throw new ApiError(res.status, (await res.json().catch(() => ({}))).error ?? `HTTP ${res.status}`);
   return res;
 }
 export async function api<T>(path: string, method = 'GET', data?: unknown): Promise<T> {
-  return (await request(path, { method, body: data === undefined ? undefined : JSON.stringify(data) })).json();
+  return (
+    await request(path, { method, body: data === undefined ? undefined : JSON.stringify(data) })
+  ).json();
 }
 export async function updates(id: string, signal: AbortSignal, receive: (value: Update) => void) {
   const res = await request(`sessions/${id}/events`, { signal });
@@ -46,5 +67,7 @@ export async function updates(id: string, signal: AbortSignal, receive: (value: 
         if (record && !signal.aborted) receive(JSON.parse(record) as Update);
       }
     }
-  } finally { reader.releaseLock(); }
+  } finally {
+    reader.releaseLock();
+  }
 }
