@@ -95,6 +95,8 @@ test(
       assert.equal(Math.round(bar.height), 36);
       assert.equal(Math.round(welcome.width), 820);
       assert.ok(welcome.y > 400 && welcome.y < 530);
+      const treeBar = await page.locator('.tree-head').boundingBox();
+      assert.ok(treeBar.x + treeBar.width <= side.x + side.width, 'long paths must not push the tree outside the sidebar');
       await mkdir('test-results/ui', { recursive: true });
       await page.screenshot({ path: 'test-results/ui/welcome.png' });
       await page.getByRole('button', { name: 'web', exact: true }).click();

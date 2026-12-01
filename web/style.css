@@ -185,6 +185,7 @@ pre,
 .side-body {
   display: grid;
   grid-template-rows: minmax(0, 55%) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   min-height: 0;
   flex: 1;
 }
@@ -220,6 +221,10 @@ pre,
   width: 11px;
 }
 .project-line b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 600;
 }
 .session-row {
@@ -261,6 +266,7 @@ pre,
   margin: 4px 20px;
 }
 .tree {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   min-height: 0;
