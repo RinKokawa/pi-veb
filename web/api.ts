@@ -15,8 +15,9 @@ if (supplied) {
   history.replaceState(null, '', link);
 }
 
-export function openTab() {
+export function openTab(sessionId?: string) {
   const url = new URL(location.href);
+  if (sessionId) url.searchParams.set('session', sessionId);
   if (token) url.hash = new URLSearchParams({ key: token }).toString();
   window.open(url.href, '_blank', 'noopener,noreferrer');
 }
@@ -50,6 +51,9 @@ export async function api<T>(path: string, method = 'GET', data?: unknown): Prom
   return (
     await request(path, { method, body: data === undefined ? undefined : JSON.stringify(data) })
   ).json();
+}
+export async function fileBlob(path: string, signal?: AbortSignal) {
+  return (await request('files/content?path=' + encodeURIComponent(path), { signal })).blob();
 }
 export async function updates(id: string, signal: AbortSignal, receive: (value: Update) => void) {
   const res = await request(`sessions/${id}/events`, { signal });

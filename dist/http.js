@@ -5,7 +5,8 @@ import { extname } from 'node:path';
 import { DeskStore } from './store.js';
 import { errorText, Fault } from './fault.js';
 import { PiLibrary } from './library.js';
-import { listFiles, previewFile, searchFiles } from './files.js';
+import { listFiles, previewFile, searchFiles, fileBytes, addFileEntry } from './files.js';
+import { inventory } from './inventory.js';
 import { imagesOf } from './images.js';
 import { deskPort } from './port.js';
 import { changes, diff } from './git-view.js';
@@ -14,7 +15,7 @@ const headers = {
     'Cache-Control': 'no-store',
     'Referrer-Policy': 'no-referrer',
     'X-Content-Type-Options': 'nosniff',
-    'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+    'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; worker-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
 };
 function json(res, status, data) {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -60,6 +61,7 @@ async function loadAssets() {
     ];
     const types = {
         '.js': 'text/javascript',
+        '.mjs': 'text/javascript',
         '.css': 'text/css',
         '.html': 'text/html',
         '.svg': 'image/svg+xml',
@@ -162,9 +164,44 @@ export async function startDesk(options) {
             const data = await body(req);
             return json(res, 200, await library.addFolder(text(data.folder, 2048)));
         }
+        if (path === '/api/projects/browse' && req.method === 'GET')
+            return json(res, 200, (await listFiles(primary.cwd, url.searchParams.get('path') ?? '')).filter((x) => x.directory));
         const project = await library.project(String(req.headers['x-desk-project'] ?? ''));
+        if (path === '/api/files/entries' && req.method === 'POST') {
+            if (mode !== 'coding')
+                throw new Fault(403, '此实例是只读模式；请用 --coding 启动才可写入。');
+            const d = await body(req, 5700000);
+            if (typeof d.dir !== 'string' ||
+                !['folder', 'upload'].includes(String(d.kind)) ||
+                (d.kind === 'upload' && typeof d.data !== 'string'))
+                throw new Fault(400, '无效文件操作。');
+            return json(res, 201, await addFileEntry(project.path, d.dir, d.name, d.kind === 'folder' ? undefined : d.data));
+        }
         if (req.method === 'GET') {
             const rel = url.searchParams.get('path') ?? '';
+            if (path === '/api/files/content') {
+                const bytes = await fileBytes(project.path, rel);
+                res.writeHead(200, {
+                    'Content-Type': 'application/octet-stream',
+                    'Content-Disposition': 'attachment',
+                    'Content-Length': bytes.length,
+                });
+                return res.end(bytes);
+            }
+            if (path === '/api/diagnostics')
+                return json(res, 200, {
+                    uptime: Math.floor(process.uptime()),
+                    memory: process.memoryUsage().rss,
+                    node: process.version,
+                    platform: process.platform,
+                    projects: stores.size,
+                    mode,
+                });
+            const cfg = /^\/api\/config\/(skills|agents|plugins|mcp)(?:\/([a-f0-9]{24}))?$/.exec(path);
+            if (cfg) {
+                const v = await inventory(cfg[1], project.path, agentDir, cfg[2]);
+                return json(res, 200, cfg[2] ? { text: v.text } : v);
+            }
             if (path === '/api/git/changes')
                 return json(res, 200, await changes(project.path));
             if (path === '/api/git/diff')
@@ -190,8 +227,13 @@ export async function startDesk(options) {
             stores.set(project.id, opening);
         }
         const store = await opening;
+        if (path === '/api/models' && req.method === 'GET')
+            return json(res, 200, await store.modelList(url.searchParams.get('refresh') === '1'));
         if (path === '/api/skills' && req.method === 'GET')
-            return json(res, 200, store.skills());
+            return json(res, 200, (await inventory('skills', project.path, agentDir)).items.map(({ name, description }) => ({
+                name,
+                description,
+            })));
         if (path === '/api/sessions') {
             if (req.method === 'GET')
                 return json(res, 200, store.catalog());
@@ -207,11 +249,21 @@ export async function startDesk(options) {
                 return json(res, 201, await store.fork(r.file, r.title));
             }
         }
-        const route = /^\/api\/sessions\/([\w-]+)(?:\/(events|messages|stop|controls|info|system|compact))?$/.exec(path);
+        const route = /^\/api\/sessions\/([\w-]+)(?:\/(events|messages|stop|controls|info|system|compact|history|navigate|suggest-title))?$/.exec(path);
         if (!route)
             throw new Fault(404, 'Not found.');
         const [, id, action] = route;
         const conversation = await store.open(id);
+        if (action === 'history' && req.method === 'GET')
+            return json(res, 200, conversation.history());
+        if (action === 'navigate' && req.method === 'POST') {
+            const d = await body(req);
+            return json(res, 200, await conversation.navigate(d.entry, d.leaf));
+        }
+        if (action === 'suggest-title' && req.method === 'POST') {
+            await body(req);
+            return json(res, 200, await conversation.suggestTitle());
+        }
         if (!action && req.method === 'PATCH') {
             conversation.rename(text((await body(req)).title, 160));
             return json(res, 200, conversation.summary());

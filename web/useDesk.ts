@@ -67,7 +67,13 @@ export function useDesk() {
     if (!catalog.value) return;
     const { id, title, busy, updated } = row;
     catalog.value.sessions = [
-      { id, title, busy, updated },
+      {
+        id,
+        title,
+        busy,
+        updated,
+        parentId: row.parentId ?? catalog.value.sessions.find((s) => s.id === id)?.parentId,
+      },
       ...catalog.value.sessions.filter((s) => s.id !== id),
     ];
   }
@@ -169,11 +175,13 @@ export function useDesk() {
   async function create(from?: string, through?: number) {
     if (creating.value) return '';
     creating.value = true;
-    const p = project.value;
+    const p = project.value,
+      previousId = id.value;
     try {
       const row = await api<Summary>('sessions', 'POST', from ? { from, through } : {});
       if (p !== project.value) return '';
       merge(row);
+      if (id.value !== previousId) return '';
       select(row.id);
       return row.id;
     } catch (e) {

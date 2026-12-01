@@ -9,10 +9,12 @@ import {
   RefreshCw,
   Search,
   GitBranch,
+  FolderPlus,
+  Upload,
 } from '@lucide/vue';
 import type { FileItem } from '../src/protocol';
 import { api } from './api';
-const props = defineProps<{ root: string; active: string }>();
+const props = defineProps<{ root: string; active: string; writable: boolean }>();
 const emit = defineEmits<{ open: [path: string]; changes: [] }>();
 const expanded = ref(new Set<string>()),
   cache = ref<Record<string, FileItem[]>>({}),
@@ -22,6 +24,48 @@ const expanded = ref(new Set<string>()),
 const hits = ref<FileItem[]>([]),
   error = ref('');
 let generation = 0;
+const target = ref(''),
+  adding = ref(false),
+  name = ref(''),
+  sending = ref(false),
+  pick = ref<HTMLInputElement>();
+async function add(file?: File) {
+  if (sending.value || !props.writable) return;
+  const dir = target.value,
+    root = props.root;
+  error.value = '';
+  sending.value = true;
+  try {
+    let data: string | undefined;
+    if (file) {
+      if (file.size > 4 * 1024 * 1024) throw Error('单个文件最多 4 MiB。');
+      data = await new Promise<string>((res, rej) => {
+        const r = new FileReader();
+        r.onload = () => res(String(r.result).split(',')[1]);
+        r.onerror = () => rej(Error('读取失败。'));
+        r.readAsDataURL(file);
+      });
+    }
+    if (props.root !== root) return;
+    await api('files/entries', 'POST', {
+      kind: file ? 'upload' : 'folder',
+      dir,
+      name: file?.name ?? name.value,
+      data,
+    });
+    if (props.root !== root) return;
+    name.value = '';
+    adding.value = false;
+    open.value = true;
+    if (dir) expanded.value.add(dir);
+    await read(dir);
+  } catch (e) {
+    if (props.root === root) error.value = (e as Error).message;
+  } finally {
+    sending.value = false;
+    if (pick.value) pick.value.value = '';
+  }
+}
 async function read(path: string) {
   const g = generation;
   try {
@@ -35,6 +79,8 @@ function refresh() {
   generation++;
   error.value = '';
   cache.value = {};
+  target.value = '';
+  adding.value = false;
   expanded.value.clear();
   if (props.root) void read('');
 }
@@ -74,9 +120,12 @@ async function choose(item: FileItem) {
     emit('open', item.path);
     return;
   }
-  if (expanded.value.has(item.path)) expanded.value.delete(item.path);
-  else {
+  if (expanded.value.has(item.path)) {
+    expanded.value.delete(item.path);
+    target.value = item.path.split('/').slice(0, -1).join('/');
+  } else {
     expanded.value.add(item.path);
+    target.value = item.path;
     if (!cache.value[item.path]) await read(item.path);
   }
 }
@@ -86,6 +135,23 @@ async function choose(item: FileItem) {
     <div class="tree-head">
       <button class="grow" :aria-expanded="open" @click="open = !open">
         <component :is="open ? ChevronDown : ChevronRight" />文件</button
+      ><input ref="pick" type="file" hidden @change="pick?.files?.[0] && add(pick.files[0])" /><button
+        :disabled="!writable || sending"
+        :title="writable ? '上传至 ' + (target || '项目根目录') : '上传仅限 --coding 实例'"
+        aria-label="上传文件"
+        @click="pick?.click()"
+      >
+        <Upload /></button
+      ><button
+        :disabled="!writable || sending"
+        :title="writable ? '在 ' + (target || '根目录') + ' 新建文件夹' : '新建文件夹仅限 --coding 实例'"
+        aria-label="新建文件夹"
+        @click="
+          adding = !adding;
+          open = true;
+        "
+      >
+        <FolderPlus /></button
       ><button title="Git 变更文件" aria-label="Git 变更文件" @click="emit('changes')"><GitBranch /></button
       ><button title="刷新文件列表" aria-label="刷新文件列表" @click="refresh"><RefreshCw /></button
       ><button
@@ -101,6 +167,16 @@ async function choose(item: FileItem) {
       </button>
     </div>
     <div v-if="open" class="tree-body">
+      <form v-if="adding" class="mkdir-form" @submit.prevent="add()">
+        <label
+          >在 {{ target || '项目根目录' }} 新建<input
+            v-model="name"
+            class="filter"
+            aria-label="文件夹名"
+            maxlength="160"
+            autofocus /></label
+        ><button :disabled="sending || !name.trim()">创建文件夹</button>
+      </form>
       <div class="rootpath" :title="root" dir="rtl">
         <bdi>{{ root || '…' }}</bdi>
       </div>

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 — Workbench subpages
+
+- Match the reference's six-section settings window, phone drill-down, inline session inspectors and anchored composer menus. Appearance, typography, message options and file placement apply to the actual workspace.
+- Browse authenticated SDK models and scoped skill, agent, package and MCP declarations without executing them. Preview definitions and explicitly insert excerpts into drafts.
+- Navigate Desk history branches with stale-leaf protection, restore prompts to the editor, follow fork families and optionally request a candidate session title. Native Pi sessions stay read-only.
+- Browse allowed project folders. Preview source, Markdown, CSV/TSV, images, PDF pages, DOCX text and Git diffs in file tabs. Download bounded files; upload or create directories only on explicitly coding-enabled instances. No overwrite.
+- No port, credential or session-storage migration.
+
 ## 0.3.1 — Restore the compact workbench
 
 - Restore Desk's 0.2 sidebar, toolbar, centered welcome composer, chat bubbles, file preview and mobile drawer in place of Field Notes. Keep the draft guard during session creation.

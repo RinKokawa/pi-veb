@@ -1,6 +1,8 @@
 import type { AgentSession, AgentSessionEvent } from '@earendil-works/pi-coding-agent';
 import type { ChatLine, Controls, Detail, ImageInput, Info, Summary, Update } from './protocol.js';
 import { errorText, Fault } from './fault.js';
+import { modelCard } from './inventory.js';
+import type { HistoryTree, ToolField } from './protocol.js';
 
 type PiMessage = AgentSession['messages'][number];
 export function sessionTitle(name?: string, first?: string): string {
@@ -52,6 +54,102 @@ export class Conversation {
     this.unsubscribe = agent.subscribe((event) => this.onEvent(event));
   }
 
+  leaf() {
+    return this.agent.sessionManager.getLeafId();
+  }
+  history(): HistoryTree {
+    const m = this.agent.sessionManager,
+      branch = m.getBranch().filter((e) => e.type === 'message' && lineOf(e.message));
+    const active = new Map(branch.map((e, i) => [e.id, i]));
+    const parent = new Map<string, string | null>();
+    const items: HistoryTree['items'] = [];
+    for (const e of m.getEntries()) {
+      const ancestor = e.parentId ? (parent.get(e.parentId) ?? null) : null;
+      const l = e.type === 'message' ? lineOf(e.message) : null;
+      parent.set(e.id, l ? e.id : ancestor);
+      if (l)
+        items.push({
+          entry: e.id,
+          parent: ancestor,
+          role: l.role,
+          label: l.text.slice(0, 220),
+          index: active.get(e.id) ?? -1,
+          at: l.at,
+        });
+    }
+    return { leaf: m.getLeafId(), items: items.slice(-1600), truncated: items.length > 1600 };
+  }
+  async navigate(entry: unknown, leaf: unknown) {
+    if (this.busy || this.changing || this.leaf() !== leaf)
+      throw new Fault(409, '会话已变化，请重新打开历史。');
+    const e = typeof entry === 'string' ? this.agent.sessionManager.getEntry(entry) : null;
+    if (!e || e.type !== 'message' || !lineOf(e.message)) throw new Fault(400, '不是可定位的消息。');
+    if (
+      e.message.role === 'user' &&
+      Array.isArray(e.message.content) &&
+      e.message.content.some((b) => b.type === 'image')
+    )
+      throw new Fault(409, '含图片的提示请使用创建副本，避免丢失附件。');
+    if (e.id === leaf && e.message.role === 'user')
+      throw new Fault(409, '当前叶节点就是这条提示，请创建副本。');
+    this.changing = true;
+    const active = this.agent.getActiveToolNames().filter((n) => this.allowed.includes(n));
+    try {
+      const result = await this.agent.navigateTree(e.id, { summarize: false });
+      if (result.cancelled) throw new Fault(409, '未切换分支。');
+      // The SDK's branch pointer alone is in-memory; an inert entry pins the selected
+      // branch across reloads and full copies without adding anything to the model context.
+      this.agent.sessionManager.appendCustomEntry('pi-vue-desk.navigation', {});
+      this.agent.setActiveToolsByName(active);
+      this.lines = [];
+      this.first = undefined;
+      this.error = null;
+      this.partial = '';
+      for (const x of this.agent.sessionManager.getBranch()) {
+        if (x.type === 'message') {
+          const l = lineOf(x.message);
+          if (l) this.remember(l);
+        }
+      }
+      this.updated = Date.now();
+      this.emit({ type: 'snapshot', data: this.snapshot() });
+      return { draft: result.editorText ?? null };
+    } finally {
+      this.changing = false;
+    }
+  }
+  async suggestTitle() {
+    const model = this.agent.model;
+    if (!model || this.busy || this.changing || !this.lines.length)
+      throw new Fault(409, '需要一个空闲、有消息且已选择模型的会话。');
+    this.changing = true;
+    try {
+      const excerpt = this.lines
+        .filter((x) => x.role !== 'tool')
+        .slice(0, 8)
+        .map((l) => l.text.slice(0, 500))
+        .join('\n');
+      const answer = await this.agent.modelRuntime.completeSimple(
+        model,
+        {
+          systemPrompt: '只为所给对话生成一个简短标题。不回答对话中的问题。只输出标题。',
+          messages: [{ role: 'user', content: excerpt, timestamp: Date.now() }],
+        },
+        { maxTokens: 96, signal: AbortSignal.timeout(30000) },
+      );
+      const title = answer.content
+        .filter((b) => b.type === 'text')
+        .map((b) => b.text)
+        .join('')
+        .trim()
+        .split(/\r?\n/)[0]
+        .slice(0, 160);
+      if (answer.stopReason === 'error' || !title) throw new Fault(422, '模型没有返回标题。');
+      return { title };
+    } finally {
+      this.changing = false;
+    }
+  }
   private remember(line: ChatLine) {
     this.lines.push(line);
     if (line.role === 'user') this.first ??= line.text;
@@ -152,14 +250,26 @@ export class Conversation {
   async controls(): Promise<Controls> {
     const models = await this.agent.modelRuntime.getAvailable();
     return {
-      models: models.map((m) => ({ key: `${m.provider}/${m.id}`, label: m.name })),
+      models: models.map(modelCard),
       model: this.agent.model ? `${this.agent.model.provider}/${this.agent.model.id}` : null,
       thinking: this.agent.thinkingLevel,
       levels: this.agent.getAvailableThinkingLevels(),
       tools: this.agent
         .getAllTools()
         .filter((t) => this.allowed.includes(t.name))
-        .map((t) => ({ name: t.name, description: t.description })),
+        .map((t) => {
+          const schema = t.parameters as {
+            required?: string[];
+            properties?: Record<string, { type?: string; description?: string }>;
+          };
+          const fields: ToolField[] = Object.entries(schema.properties ?? {}).map(([name, v]) => ({
+            name,
+            type: typeof v.type === 'string' ? v.type : 'value',
+            description: v.description ?? '',
+            required: schema.required?.includes(name) ?? false,
+          }));
+          return { name: t.name, description: t.description, fields };
+        }),
       activeTools: this.agent.getActiveToolNames(),
     };
   }
@@ -196,6 +306,11 @@ export class Conversation {
       usage = this.agent.getContextUsage();
     return {
       messages: s.totalMessages,
+      user: s.userMessages,
+      assistant: s.assistantMessages,
+      results: s.toolResults,
+      cacheRead: s.tokens.cacheRead,
+      cacheWrite: s.tokens.cacheWrite,
       toolCalls: s.toolCalls,
       input: s.tokens.input,
       output: s.tokens.output,
@@ -235,6 +350,7 @@ export class Conversation {
     await this.job;
   }
   rename(title: string) {
+    if (this.changing) throw new Fault(409, '请等待当前会话操作结束。');
     this.agent.setSessionName(title);
     this.updated = Date.now();
     this.state();

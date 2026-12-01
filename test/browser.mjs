@@ -56,12 +56,13 @@ test(
       await wait(740);
       assert.equal(await page.title(), title);
       await page.emulateMedia({ reducedMotion: 'no-preference' });
-      await page.getByRole('button', { name: '重命名' }).click();
+      await page.getByRole('button', { name: '生成标题', exact: true }).click();
       await page.getByRole('textbox', { name: '会话名称' }).fill('短标题');
       await page.getByRole('button', { name: '保存' }).click();
       await wait(740);
       assert.equal(await page.title(), '短标题');
-      await page.getByRole('button', { name: '会话', exact: true }).click();
+      await page.getByRole('button', { name: 'Agents', exact: true }).click();
+      await page.getByRole('button', { name: '会话操作…' }).click();
       const [other] = await Promise.all([
         ctx.waitForEvent('page'),
         page.getByRole('button', { name: '新标签打开' }).click(),
@@ -159,7 +160,7 @@ test(
         .getByRole('button', { name: /desk-fixture\/desk-test/ })
         .click();
       await page.getByRole('button', { name: '设置', exact: true }).click();
-      await page.getByRole('combobox').selectOption('dark');
+      await page.getByRole('radio', { name: '深色', exact: true }).click();
       await page.getByRole('button', { name: '关闭面板' }).click();
       assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
       await page.screenshot({ path: 'test-results/ui/chat-dark.png' });

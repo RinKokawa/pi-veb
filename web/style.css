@@ -37,7 +37,8 @@
   --error: #e8a795;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
+  :root:not([data-theme]),
+  :root[data-theme='system'] {
     color-scheme: dark;
     --page: #1a1a1a;
     --rail: #232324;

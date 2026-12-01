@@ -5,6 +5,8 @@ import lockfile from 'proper-lockfile';
 import type { ResourceLoader } from '@earendil-works/pi-coding-agent';
 import { Conversation, lineOf, sessionTitle } from './conversation.js';
 import { Fault } from './fault.js';
+import { modelCard } from './inventory.js';
+import type { ModelList } from './protocol.js';
 import type { Catalog, Summary, ToolMode } from './protocol.js';
 
 export type PiSdk = Pick<
@@ -13,9 +15,9 @@ export type PiSdk = Pick<
   | 'createExtensionRuntime'
   | 'getAgentDir'
   | 'SessionManager'
+  | 'ModelRuntime'
   | 'SettingsManager'
   | 'parseSessionEntries'
-  | 'loadSkills'
 >;
 
 // A Desk run must not recursively load the host's Desk extension, execute project
@@ -85,9 +87,12 @@ export class DeskStore {
     const unlock = () => (lost ? Promise.resolve() : release());
     store = new DeskStore(sdk, cwd, mode, agentDir, dir, unlock);
     try {
-      for (const s of await sdk.SessionManager.list(cwd, dir)) {
+      const list = await sdk.SessionManager.list(cwd, dir);
+      const byPath = new Map(list.map((s) => [s.path, s.id]));
+      for (const s of list) {
         const saved = {
           id: s.id,
+          parentId: s.parentSessionPath ? byPath.get(s.parentSessionPath) : undefined,
           title: sessionTitle(s.name, s.firstMessage === '(no messages)' ? '' : s.firstMessage),
           updated: s.modified.getTime(),
           busy: false,
@@ -106,9 +111,10 @@ export class DeskStore {
   }
   catalog(): Catalog {
     this.requireOpen();
-    const sessions = Array.from(this.records.values(), (r) => r.live?.summary() ?? r.saved).sort(
-      (a, b) => b.updated - a.updated,
-    );
+    const sessions = Array.from(this.records.values(), (r) => ({
+      ...(r.live?.summary() ?? r.saved),
+      parentId: r.saved.parentId,
+    })).sort((a, b) => b.updated - a.updated);
     return { workspace: this.cwd, mode: this.mode, sessions };
   }
   async create(): Promise<Summary> {
@@ -122,17 +128,18 @@ export class DeskStore {
     this.records.set(saved.id, { path, saved });
     return saved;
   }
-  async fork(path: string, title: string): Promise<Summary> {
+  async fork(path: string, title: string, parentId?: string): Promise<Summary> {
     this.requireOpen();
     if ((await stat(path)).size > 64 * 1024 * 1024)
       throw new Fault(413, '此记录超过 64 MiB，请使用 Pi 终端继续。');
     const manager = this.sdk.SessionManager.forkFrom(path, this.cwd, this.dir);
-    return this.saveCopy(manager, title);
+    return this.saveCopy(manager, title, parentId);
   }
-  private saveCopy(manager: ReturnType<PiSdk['SessionManager']['open']>, title: string) {
+  private saveCopy(manager: ReturnType<PiSdk['SessionManager']['open']>, title: string, parentId?: string) {
     manager.appendSessionInfo(`${title.slice(0, 150)} · 副本`);
     const saved = {
       id: manager.getSessionId(),
+      parentId,
       title: manager.getSessionName()!,
       updated: Date.now(),
       busy: false,
@@ -145,21 +152,39 @@ export class DeskStore {
     if (!r) throw new Fault(404, '没有这个会话。');
     if (r.live?.summary().busy) throw new Fault(409, '请等待回复结束后再创建副本。');
     const title = (r.live?.summary() ?? r.saved).title;
-    if (through === undefined) return this.fork(r.path, title);
+    if (through === undefined) return this.fork(r.path, title, id);
     if (typeof through !== 'number' || !Number.isSafeInteger(through) || through < 0)
       throw new Fault(400, '无效消息。');
     if ((await stat(r.path)).size > 64 * 1024 * 1024) throw new Fault(413, '会话文件过大。');
     // A private manager changes its own leaf; the source live session keeps its branch.
     const manager = this.sdk.SessionManager.open(r.path, this.dir, this.cwd);
-    const e = manager.getBranch().filter((e) => e.type === 'message' && lineOf(e.message))[through];
+    const e = manager
+      .getBranch(r.live?.leaf() ?? undefined)
+      .filter((e) => e.type === 'message' && lineOf(e.message))[through];
     if (!e) throw new Fault(404, '消息不存在。');
     manager.createBranchedSession(e.id);
-    return this.saveCopy(manager, title);
+    return this.saveCopy(manager, title, id);
   }
-  skills() {
-    return this.sdk
-      .loadSkills({ cwd: this.cwd, agentDir: this.agentDir, includeDefaults: true, skillPaths: [] })
-      .skills.map((s) => ({ name: s.name, description: s.description }));
+  private catalogueCache?: { until: number; job: Promise<ModelList> };
+  modelList(refresh = false): Promise<ModelList> {
+    if (!refresh && this.catalogueCache && this.catalogueCache.until > Date.now())
+      return this.catalogueCache.job;
+    const job = this.sdk.ModelRuntime.create({
+      authPath: join(this.agentDir, 'auth.json'),
+      modelsPath: join(this.agentDir, 'models.json'),
+      modelsStorePath: join(this.agentDir, 'models-store.json'),
+      allowModelNetwork: false,
+    }).then(async (runtime) => {
+      const settings = this.sdk.SettingsManager.create(this.cwd, this.agentDir, { projectTrusted: false });
+      const models = (await runtime.getAvailable()).map(modelCard);
+      const k = `${settings.getDefaultProvider()}/${settings.getDefaultModel()}`;
+      return { models, defaultKey: models.some((m) => m.key === k) ? k : null };
+    });
+    this.catalogueCache = { until: Date.now() + 30000, job };
+    job.catch(() => {
+      if (this.catalogueCache?.job === job) this.catalogueCache = undefined;
+    });
+    return job;
   }
   async open(id: string): Promise<Conversation> {
     this.requireOpen();

@@ -17,7 +17,7 @@ const props = defineProps<{
 }>();
 const text = defineModel<string>({ required: true });
 const emit = defineEmits<{
-  panel: [name: string];
+  panel: [name: string, anchor?: HTMLElement];
   command: [name: string];
   stop: [];
   reference: [id: string];
@@ -37,6 +37,13 @@ const commands: Record<string, string> = {
   history: '完整历史',
   export: '导出 Markdown',
   settings: '界面设置',
+  skills: '技能',
+  agents: '会话代理',
+  mcp: 'MCP 配置',
+  plugins: '插件',
+  session: '会话信息',
+  name: '会话标题',
+  clone: '创建独立副本',
 };
 const cmd = computed(() =>
   /^\/[a-z]*$/i.test(text.value)
@@ -155,6 +162,15 @@ function resize() {
   }
 }
 watch(text, resize, { flush: 'post' });
+defineExpose({
+  focus: () => textarea.value?.focus(),
+  moveAttachments: (from: string, to: string) => {
+    if (from !== to && buckets.value[from]?.length && !buckets.value[to]?.length) {
+      buckets.value[to] = buckets.value[from];
+      delete buckets.value[from];
+    }
+  },
+});
 </script>
 <template>
   <div class="composer" :aria-busy="scopePending">
@@ -200,16 +216,20 @@ watch(text, resize, { flush: 'post' });
         class="model-button ell"
         :title="model || '选择模型'"
         aria-label="选择模型"
-        @click="emit('panel', 'models')"
+        @click="emit('panel', 'models', $event.currentTarget as HTMLElement)"
       >
         <Cpu /><span class="ell">{{ model?.split('/').slice(1).join('/') || '选择模型' }}</span></button
       ><span class="spacer" /><button
         title="更改推理级别"
         aria-label="更改推理级别"
-        @click="emit('panel', 'thinking')"
+        @click="emit('panel', 'thinking', $event.currentTarget as HTMLElement)"
       >
         <Lightbulb />{{ thinking || 'auto' }}</button
-      ><button title="更改工具预设" aria-label="更改工具预设" @click="emit('panel', 'tools')">
+      ><button
+        title="更改工具预设"
+        aria-label="更改工具预设"
+        @click="emit('panel', 'preset', $event.currentTarget as HTMLElement)"
+      >
         <Wrench />{{ preset }}</button
       ><button title="压缩上下文" aria-label="压缩上下文" @click="emit('panel', 'compact')">
         <Minimize2 />压缩

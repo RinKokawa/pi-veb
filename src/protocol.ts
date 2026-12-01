@@ -4,6 +4,7 @@ export interface Summary {
   title: string;
   updated: number;
   busy: boolean;
+  parentId?: string;
 }
 export interface ChatLine {
   role: 'user' | 'assistant' | 'tool';
@@ -54,10 +55,55 @@ export interface FileView {
   truncated: boolean;
   bytes: number;
 }
+export interface ModelCard {
+  key: string;
+  label: string;
+  provider: string;
+  context: number;
+  output: number;
+  reasoning: boolean;
+  images: boolean;
+}
+export interface ModelList {
+  models: ModelCard[];
+  defaultKey: string | null;
+}
+export interface ResourceItem {
+  id: string;
+  name: string;
+  scope: '项目' | '全局';
+  source: string;
+  description: string;
+  readable?: boolean;
+}
+export type ResourceKind = 'skills' | 'agents' | 'plugins' | 'mcp';
+export interface ResourceList {
+  items: ResourceItem[];
+  warnings: string[];
+}
+export interface HistoryItem {
+  entry: string;
+  parent: string | null;
+  role: ChatLine['role'];
+  label: string;
+  index: number;
+  at?: number;
+}
+export interface HistoryTree {
+  leaf: string | null;
+  items: HistoryItem[];
+  truncated: boolean;
+}
+export interface ToolField {
+  name: string;
+  type: string;
+  required: boolean;
+  description: string;
+}
 export interface Controls {
-  models: { key: string; label: string }[];
+  models: ModelCard[];
   levels: string[];
-  tools: { name: string; description: string }[];
+  tools: { name: string; description: string; fields: ToolField[] }[];
   activeTools: string[];
   model: string | null;
   thinking: string;
@@ -70,6 +116,11 @@ export interface Info {
   cost: number;
   context: number | null;
   window: number | null;
+  user: number;
+  assistant: number;
+  results: number;
+  cacheRead: number;
+  cacheWrite: number;
 }
 export type Update =
   | { type: 'snapshot'; data: Detail }
