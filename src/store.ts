@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { mkdir, realpath, stat, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import lockfile from 'proper-lockfile';
 import type { ResourceLoader } from '@earendil-works/pi-coding-agent';
 import { Conversation, lineOf, sessionTitle } from './conversation.js';
 import { Fault } from './fault.js';
 import { modelCard } from './inventory.js';
+import type { NativeRecord } from './library.js';
 import type { ModelList } from './protocol.js';
 import type { Catalog, Summary, ToolMode } from './protocol.js';
 
@@ -39,6 +40,7 @@ function deskResources(sdk: PiSdk): ResourceLoader {
   };
 }
 
+type Manager = ReturnType<PiSdk['SessionManager']['open']>;
 type RecordEntry = { path: string; saved: Summary; live?: Conversation; loading?: Promise<Conversation> };
 export class DeskStore {
   private records = new Map<string, RecordEntry>();
@@ -191,14 +193,26 @@ export class DeskStore {
     const r = this.records.get(id);
     if (!r) throw new Fault(404, '找不到这个 Desk 会话。');
     if (r.live) return r.live;
-    return (r.loading ??= this.load(r)
+    return (r.loading ??= this.runtime(
+      this.sdk.SessionManager.open(r.path, this.dir, this.cwd),
+      r.saved.updated,
+    )
       .then((c) => (r.live = c))
       .finally(() => {
         r.loading = undefined;
       }));
   }
-  private async load(r: RecordEntry) {
-    const sessionManager = this.sdk.SessionManager.open(r.path, this.dir, this.cwd);
+  openOriginal(r: NativeRecord) {
+    this.requireOpen();
+    if (r.readOnlyReason) throw new Fault(409, r.readOnlyReason);
+    const manager = this.sdk.SessionManager.open(r.file, undefined, this.cwd);
+    const header = manager.getHeader();
+    if (manager.getSessionId() !== r.nativeId || !header?.cwd || relative(this.cwd, header.cwd) !== '')
+      throw new Fault(409, '原会话已移动或更换，请刷新。');
+    return this.runtime(manager, r.updated, r.id);
+  }
+  async runtime(sessionManager: Manager, updated: number, browserId?: string) {
+    this.requireOpen();
     const tools =
       this.mode === 'coding'
         ? ['read', 'ls', 'find', 'grep', 'bash', 'edit', 'write']
@@ -211,7 +225,7 @@ export class DeskStore {
       settingsManager: this.sdk.SettingsManager.create(this.cwd, this.agentDir, { projectTrusted: false }),
       tools,
     });
-    return new Conversation(session, r.saved.updated, tools);
+    return new Conversation(session, updated, tools, browserId);
   }
   close() {
     return (this.shutdown ??= this.dispose());

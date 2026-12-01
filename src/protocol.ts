@@ -17,6 +17,11 @@ export interface ImageInput {
   data: string;
 }
 export interface Detail extends Summary {
+  /** Browser locators stay stable; this is the ID a Pi terminal resumes. */
+  nativeId?: string;
+  revision?: string;
+  readOnlyReason?: string;
+  truncated?: boolean;
   model: string | null;
   thinking: string;
   preset?: string;
@@ -40,8 +45,9 @@ export interface Library {
   projects: Project[];
   sessions: (Summary & { project: string })[];
 }
-export interface NativeView {
-  messages: ChatLine[];
+export interface NativeView extends Detail {
+  nativeId: string;
+  revision: string;
   truncated: boolean;
 }
 export interface FileItem {
@@ -123,6 +129,7 @@ export interface Info {
   cacheWrite: number;
 }
 export type Update =
+  | { type: 'reload' }
   | { type: 'snapshot'; data: Detail }
   | { type: 'state'; summary: Summary; error: string | null }
   | { type: 'delta'; text: string }

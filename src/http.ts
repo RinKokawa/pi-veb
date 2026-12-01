@@ -5,13 +5,15 @@ import { extname } from 'node:path';
 import { DeskStore, type PiSdk } from './store.js';
 import { errorText, Fault } from './fault.js';
 import { PiLibrary } from './library.js';
+import { NativeHandoff } from './native.js';
+import type { Conversation } from './conversation.js';
 import { listFiles, previewFile, searchFiles, fileBytes, addFileEntry } from './files.js';
 import { inventory } from './inventory.js';
 import type { ResourceKind } from './protocol.js';
 import { imagesOf } from './images.js';
 import { deskPort } from './port.js';
 import { changes, diff } from './git-view.js';
-import type { ToolMode } from './protocol.js';
+import type { ToolMode, Update } from './protocol.js';
 
 const limit = 128 * 1024;
 const headers = {
@@ -142,6 +144,7 @@ export async function startDesk(options: {
   );
   const library = new PiLibrary(sdk, primary.cwd, agentDir, options.piProjects === true);
   const stores = new Map<string, Promise<DeskStore>>([[library.home.id, Promise.resolve(primary)]]);
+  const handoffs = new Map<string, NativeHandoff>();
   let stopping = false;
   const token = randomBytes(32).toString('base64url');
   const expected = Buffer.from(`Bearer ${token}`);
@@ -174,8 +177,11 @@ export async function startDesk(options: {
     const auth = Buffer.from(req.headers.authorization ?? '');
     if (auth.length !== expected.length || !timingSafeEqual(auth, expected))
       throw new Fault(401, '请用启动 Desk 时给出的完整链接重新打开。');
-    if (path === '/api/library' && req.method === 'GET')
-      return json(res, 200, await library.index(url.searchParams.get('refresh') === '1'));
+    if (path === '/api/library' && req.method === 'GET') {
+      const index = await library.index(url.searchParams.get('refresh') === '1');
+      for (const row of index.sessions) row.busy = handoffs.get(row.id)?.busy ?? false;
+      return json(res, 200, index);
+    }
     if (path === '/api/projects' && req.method === 'POST') {
       const data = await body(req);
       return json(res, 200, await library.addFolder(text(data.folder, 2048)));
@@ -265,6 +271,8 @@ export async function startDesk(options: {
         if (typeof from !== 'string') throw new Fault(400, '无效会话。');
         if (!from.startsWith('pi-')) return json(res, 201, await store.forkDesk(from, through));
         const r = await library.record(from, project.id);
+        if (through !== undefined) throw new Fault(400, '原生记录只支持创建整场副本。');
+        if (!r.complete || handoffs.get(from)?.busy) throw new Fault(409, '请等待会话保存完毕再创建副本。');
         return json(res, 201, await store.fork(r.file, r.title));
       }
     }
@@ -274,56 +282,88 @@ export async function startDesk(options: {
       );
     if (!route) throw new Fault(404, 'Not found.');
     const [, id, action] = route;
-    const conversation = await store.open(id);
-    if (action === 'history' && req.method === 'GET') return json(res, 200, conversation.history());
+    let native: NativeHandoff | undefined;
+    if (id.startsWith('pi-')) {
+      native = handoffs.get(id);
+      if (native && native.project !== project.id) throw new Fault(404, '找不到这个项目的 Pi 记录。');
+      if (!native) {
+        const r = await library.record(id, project.id);
+        if (stopping) throw new Fault(503, 'Desk 正在关闭。');
+        native = handoffs.get(id) ?? new NativeHandoff(library, store, r, agentDir);
+        handoffs.set(id, native);
+      }
+    }
+    const read = <T>(fn: (c: Conversation) => T | Promise<T>) =>
+      native ? native.read(fn) : store.open(id).then(fn);
+    const write = <T>(revision: unknown, fn: (c: Conversation) => T | Promise<T>, early = false) => {
+      if (stopping) throw new Fault(503, 'Desk 正在关闭。');
+      return native ? native.write(revision, fn, early) : store.open(id).then(fn);
+    };
+    if (action === 'history' && req.method === 'GET') return json(res, 200, await read((c) => c.history()));
     if (action === 'navigate' && req.method === 'POST') {
       const d = await body(req);
-      return json(res, 200, await conversation.navigate(d.entry, d.leaf));
+      if (native) throw new Fault(409, '要编辑原会话的历史分支，请先创建独立副本。');
+      return json(res, 200, await write(d.revision, (c) => c.navigate(d.entry, d.leaf)));
     }
     if (action === 'suggest-title' && req.method === 'POST') {
-      await body(req);
-      return json(res, 200, await conversation.suggestTitle());
+      const d = await body(req);
+      return json(res, 200, await write(d.revision, (c) => c.suggestTitle()));
     }
     if (!action && req.method === 'PATCH') {
-      conversation.rename(text((await body(req)).title, 160));
-      return json(res, 200, conversation.summary());
+      const d = await body(req),
+        title = text(d.title, 160);
+      return json(
+        res,
+        200,
+        await write(d.revision, (c) => {
+          c.rename(title);
+          return c.summary();
+        }),
+      );
     }
-    if (!action && req.method === 'GET') return json(res, 200, conversation.snapshot());
-    if (action === 'controls' && req.method === 'GET') return json(res, 200, await conversation.controls());
+    if (!action && req.method === 'GET')
+      return json(res, 200, native ? await native.snapshot() : await read((c) => c.snapshot()));
+    if (action === 'controls' && req.method === 'GET') return json(res, 200, await read((c) => c.controls()));
     if (action === 'controls' && req.method === 'PATCH') {
-      const { kind, value } = await body(req);
-      await conversation.configure(kind, value);
+      const { kind, value, revision } = await body(req);
+      await write(revision, (c) => c.configure(kind, value));
       return json(res, 200, { ok: true });
     }
-    if (action === 'system' && req.method === 'GET') return json(res, 200, { text: conversation.system() });
-    if (action === 'info' && req.method === 'GET') return json(res, 200, conversation.info());
+    if (action === 'system' && req.method === 'GET')
+      return json(res, 200, { text: await read((c) => c.system()) });
+    if (action === 'info' && req.method === 'GET') return json(res, 200, await read((c) => c.info()));
     if (action === 'compact' && req.method === 'POST') {
-      await body(req);
-      await conversation.compact();
+      const d = await body(req);
+      await write(d.revision, (c) => c.compact());
       return json(res, 200, { ok: true });
     }
     if (action === 'messages' && req.method === 'POST') {
       const data = await body(req, 3 * 1024 * 1024);
-      await conversation.send(text(data.text, 32000), imagesOf(data.images));
+      const message = text(data.text, 32000),
+        images = imagesOf(data.images);
+      await write(data.revision, (c) => c.send(message, images), true);
       return json(res, 202, { ok: true });
     }
     if (action === 'stop' && req.method === 'POST') {
       await body(req);
-      await conversation.stop();
+      if (native) await native.stop();
+      else await read((c) => c.stop());
       return json(res, 200, { ok: true });
     }
     if (action === 'events' && req.method === 'GET') {
       if (res.destroyed) return;
-      res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8' });
-      const off = conversation.listen((event) => {
+      const send = (event: Update) => {
         if (res.destroyed) return;
+        if (!res.headersSent) res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8' });
         if (res.writableLength > 1024 * 1024) {
           res.destroy();
           return;
         } // slow tab can reconnect to a fresh snapshot
         res.write(JSON.stringify(event) + '\n');
-      });
-      res.once('close', off);
+      };
+      const off = native ? await native.listen(send) : (await store.open(id)).listen(send);
+      if (res.destroyed) off();
+      else res.once('close', off);
       return;
     }
     throw new Fault(405, 'Method not allowed.');
@@ -333,7 +373,10 @@ export async function startDesk(options: {
     stopping = true;
     await Promise.all([
       drain(server),
-      Promise.allSettled(Array.from(stores.values(), async (s) => (await s).close())),
+      (async () => {
+        await Promise.allSettled(Array.from(handoffs.values(), (h) => h.stop()));
+        await Promise.allSettled(Array.from(stores.values(), async (s) => (await s).close()));
+      })(),
     ]);
   };
   return { url: `http://${host}/#key=${token}`, close: () => (closed ??= shutdown()) };

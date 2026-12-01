@@ -29,6 +29,7 @@ export class Conversation {
     agent;
     updated;
     allowed;
+    browserId;
     lines = [];
     first;
     partial = '';
@@ -40,10 +41,11 @@ export class Conversation {
     changing = false;
     listeners = new Set();
     unsubscribe;
-    constructor(agent, updated, allowed = []) {
+    constructor(agent, updated, allowed = [], browserId = agent.sessionId) {
         this.agent = agent;
         this.updated = updated;
         this.allowed = allowed;
+        this.browserId = browserId;
         for (const entry of agent.sessionManager.getBranch()) {
             if (entry.type !== 'message')
                 continue;
@@ -164,7 +166,7 @@ export class Conversation {
     }
     summary() {
         return {
-            id: this.agent.sessionId,
+            id: this.browserId,
             title: sessionTitle(this.agent.sessionName, this.first),
             updated: this.updated,
             busy: this.busy,
@@ -352,6 +354,9 @@ export class Conversation {
         await this.job;
         if (this.error)
             throw new Fault(422, this.error);
+    }
+    settled() {
+        return this.job;
     }
     async stop() {
         if (!this.busy)

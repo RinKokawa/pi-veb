@@ -1,5 +1,5 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import type { Catalog, Detail, ImageInput, Library, NativeView, Summary, Update } from '../src/protocol';
+import type { Catalog, Detail, ImageInput, Library, Summary, Update } from '../src/protocol';
 import { api, ApiError, updates } from './api';
 import { displayTabTitle } from './title';
 
@@ -23,7 +23,8 @@ export function useDesk() {
   );
   const notice = ref(''),
     connection = ref(''),
-    clipped = ref(false),
+    clipped = computed(() => !!session.value?.truncated),
+    reload = ref(0),
     creating = ref(false),
     sending = ref(false);
   const draftKey = computed(() => `desk.draft:${project.value || 'home'}:${id.value || 'new'}`);
@@ -61,9 +62,15 @@ export function useDesk() {
   function select(next: string) {
     notice.value = '';
     locationFor(project.value, next);
-    id.value = next;
+    if (next === id.value && native.value) reload.value++;
+    else id.value = next;
   }
   function merge(row: Summary) {
+    if (row.id.startsWith('pi-')) {
+      const s = library.value?.sessions.find((x) => x.id === row.id && x.project === currentProject.value);
+      if (s) Object.assign(s, { title: row.title, updated: row.updated, busy: row.busy });
+      return;
+    }
     if (!catalog.value) return;
     const { id, title, busy, updated } = row;
     catalog.value.sessions = [
@@ -103,6 +110,10 @@ export function useDesk() {
     await refresh();
   }
   function receive(ev: Update) {
+    if (ev.type === 'reload') {
+      reload.value++;
+      return;
+    }
     if (ev.type === 'snapshot') {
       session.value = ev.data;
       connection.value = '';
@@ -123,10 +134,9 @@ export function useDesk() {
     }
   }
   watch(
-    [project, id],
+    [project, id, reload],
     ([, next], _, cleanup) => {
       session.value = null;
-      clipped.value = false;
       connection.value = next ? '连接中…' : '';
       if (!next) return;
       const controller = new AbortController();
@@ -135,32 +145,10 @@ export function useDesk() {
         controller.abort();
         clearTimeout(retry);
       });
-      if (next.startsWith('pi-')) {
-        void api<NativeView>(`native/${next}`)
-          .then((view) => {
-            if (controller.signal.aborted) return;
-            const row = rows.value.find((s) => s.id === next)!;
-            session.value = {
-              ...row,
-              id: next,
-              model: null,
-              thinking: '',
-              messages: view.messages,
-              partial: '',
-              error: null,
-            };
-            clipped.value = view.truncated;
-            connection.value = '';
-          })
-          .catch((e) => {
-            if (!controller.signal.aborted) connection.value = describe(e);
-          });
-        return;
-      }
       const connect = () => {
         void updates(next, controller.signal, receive).catch((err) => {
           if (controller.signal.aborted) return;
-          if (err instanceof ApiError && err.status < 500) {
+          if (err instanceof ApiError && err.status < 500 && err.status !== 409) {
             connection.value = err.message;
             return;
           }
@@ -192,7 +180,13 @@ export function useDesk() {
     }
   }
   async function send(text: string, images: ImageInput[], moved?: (scope: string) => void) {
-    if (sending.value || native.value || connection.value || session.value?.busy || !text.trim())
+    if (
+      sending.value ||
+      session.value?.readOnlyReason ||
+      connection.value ||
+      session.value?.busy ||
+      !text.trim()
+    )
       return false;
     sending.value = true;
     notice.value = '';
@@ -210,7 +204,7 @@ export function useDesk() {
         } catch {}
       }
       const sentScope = draftKey.value;
-      await api(`sessions/${key}/messages`, 'POST', { text, images });
+      await api(`sessions/${key}/messages`, 'POST', { text, images, revision: session.value?.revision });
       if (draftKey.value === sentScope) {
         if (draft.value === previous) draft.value = '';
       } else {
@@ -220,7 +214,10 @@ export function useDesk() {
       }
       return true;
     } catch (err) {
-      notice.value = describe(err);
+      if (id.value === key) {
+        notice.value = describe(err);
+        if (native.value && err instanceof ApiError && err.status === 409) reload.value++;
+      }
       return false;
     } finally {
       sending.value = false;
@@ -235,7 +232,12 @@ export function useDesk() {
   }
   async function rename(value: string) {
     try {
-      merge(await api<Summary>(`sessions/${id.value}`, 'PATCH', { title: value }));
+      const scope = draftKey.value;
+      const row = await api<Summary>(`sessions/${id.value}`, 'PATCH', {
+        title: value,
+        revision: session.value?.revision,
+      });
+      if (scope === draftKey.value) merge(row);
       return true;
     } catch (err) {
       notice.value = describe(err);
@@ -245,12 +247,15 @@ export function useDesk() {
   let timer: number | undefined,
     active = true;
   onMounted(async () => {
-    await Promise.all([refresh(), refreshLibrary()]);
+    await Promise.all([refresh(), refreshLibrary(true)]);
     if (!active) return;
     const wanted = initial.get('session');
     if (!id.value && wanted && rows.value.some((s) => s.id === wanted)) select(wanted);
     timer = window.setInterval(() => {
-      if (!document.hidden) void refresh();
+      if (!document.hidden) {
+        void refresh();
+        void refreshLibrary();
+      }
     }, 12000);
   });
   onUnmounted(() => {

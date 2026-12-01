@@ -679,10 +679,18 @@ pre,
 .native-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 12px 8px;
-  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 4px 0 6px;
   font-size: 12px;
+  color: var(--sub);
+}
+.native-bar span {
+  flex: 1 1 180px;
+}
+.native-bar button {
+  font-size: inherit;
+  white-space: nowrap;
 }
 .native-bar button,
 .accent {

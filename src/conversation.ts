@@ -46,6 +46,7 @@ export class Conversation {
     private agent: AgentSession,
     private updated: number,
     private allowed: string[] = [],
+    private browserId = agent.sessionId,
   ) {
     for (const entry of agent.sessionManager.getBranch()) {
       if (entry.type !== 'message') continue;
@@ -169,7 +170,7 @@ export class Conversation {
   }
   summary(): Summary {
     return {
-      id: this.agent.sessionId,
+      id: this.browserId,
       title: sessionTitle(this.agent.sessionName, this.first),
       updated: this.updated,
       busy: this.busy,
@@ -355,6 +356,9 @@ export class Conversation {
       });
     await this.job;
     if (this.error) throw new Fault(422, this.error);
+  }
+  settled() {
+    return this.job;
   }
   async stop() {
     if (!this.busy) return;

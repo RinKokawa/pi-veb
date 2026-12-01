@@ -95,8 +95,8 @@ function reorder(from: string, to: string) {
   tabs.value = list;
 }
 function insert(value: string) {
-  if (native.value) {
-    notice.value = '请先在 Desk 副本中继续。';
+  if (session.value?.readOnlyReason) {
+    notice.value = session.value.readOnlyReason;
     return;
   }
   if (draft.value.length + value.length + 1 > 32000) {
@@ -180,9 +180,9 @@ async function show(which: string, el?: HTMLElement) {
   if (
     (which.startsWith('pick:') ||
       ['tools', 'system', 'info', 'compact', 'rename', 'navigate'].includes(which)) &&
-    native.value
+    session.value?.readOnlyReason
   ) {
-    notice.value = 'Pi 原记录只读。请先在 Desk 副本中继续。';
+    notice.value = session.value.readOnlyReason;
     return;
   }
   if (which.startsWith('pick:') && session.value?.busy) {
@@ -224,13 +224,13 @@ async function projectSelected(key: string, added = false) {
 }
 const changing = ref(false);
 async function configure(kind: string, value: string) {
-  if (changing.value || native.value || session.value?.busy) return;
+  if (changing.value || session.value?.readOnlyReason || session.value?.busy) return;
   changing.value = true;
   try {
     const scope = await ensureSession();
     if (!scope || id.value !== scope) return;
     const n = serial;
-    await api(`sessions/${scope}/controls`, 'PATCH', { kind, value });
+    await api(`sessions/${scope}/controls`, 'PATCH', { kind, value, revision: session.value?.revision });
     if (n === serial) closePanel();
   } catch (e) {
     notice.value = describe(e);
@@ -244,7 +244,7 @@ async function compact() {
   const key = id.value;
   closePanel();
   try {
-    await api(`sessions/${key}/compact`, 'POST', {});
+    await api(`sessions/${key}/compact`, 'POST', { revision: session.value?.revision });
     if (key === id.value) notice.value = '上下文已压缩。';
   } catch (e) {
     if (key === id.value) notice.value = describe(e);
@@ -286,7 +286,9 @@ async function suggestName() {
   loading.value = true;
   panelError.value = '';
   try {
-    const v = await api<{ title: string }>(`sessions/${id.value}/suggest-title`, 'POST', {});
+    const v = await api<{ title: string }>(`sessions/${id.value}/suggest-title`, 'POST', {
+      revision: session.value?.revision,
+    });
     if (n === serial && initial === name.value) name.value = v.title;
   } catch (e) {
     if (n === serial) panelError.value = describe(e);
@@ -411,7 +413,7 @@ function selected() {
   const s = getSelection();
   selection.value =
     prefs.quote &&
-    !native.value &&
+    !session.value?.readOnlyReason &&
     s?.anchorNode &&
     stream.value?.contains(s.anchorNode) &&
     s.focusNode &&
@@ -500,7 +502,7 @@ onUnmounted(() => {
           >
             <History />完整历史</button
           ><button
-            :disabled="!id || native"
+            :disabled="!id || !!session?.readOnlyReason"
             aria-label="生成标题"
             title="生成标题或手动重命名"
             @click="show('rename')"
@@ -609,44 +611,54 @@ onUnmounted(() => {
           ></template>
           <p v-if="session?.error" class="status" role="alert">{{ session.error }}</p>
           <div v-if="native" class="native-bar">
-            <span>Pi 历史 · 原记录只读</span
-            ><button :disabled="creating || !session" @click="fork"><GitFork />在 Desk 副本中继续</button>
+            <span>{{ session?.readOnlyReason || '续写原 Pi 会话 · 请勿与终端同时发送' }}</span>
+            <button :disabled="!!session?.busy" @click="select(id)">刷新记录</button>
+            <button :disabled="creating || !session || session.busy" @click="fork">
+              <GitFork />创建独立副本
+            </button>
           </div>
-          <template v-else
-            ><button
-              v-if="prefs.quote && selection"
-              class="quote-selected"
-              @pointerdown.prevent
-              @click="
-                insert(
-                  selection
-                    .split('\n')
-                    .map((l) => '> ' + l)
-                    .join('\n') + '\n',
-                );
-                selection = '';
-              "
-            >
-              <Quote />引用选中文本</button
-            ><Composer
-              ref="composer"
-              v-model="draft"
-              :scope="draftKey"
-              :rows="rows"
-              :model="session?.model ?? null"
-              :thinking="session?.thinking ?? ''"
-              :preset="preset"
-              :busy="!!session?.busy"
-              :waiting="!catalog || !!connection || sending || creating || changing"
-              :scope-pending="creating"
-              :modifier="prefs.modifier"
-              :submit="send"
-              @panel="show"
-              @command="command"
-              @reference="reference"
-              @stop="stop"
-              @error="notice = $event"
-          /></template>
+          <button
+            v-if="!session?.readOnlyReason && prefs.quote && selection"
+            class="quote-selected"
+            @pointerdown.prevent
+            @click="
+              insert(
+                selection
+                  .split('\n')
+                  .map((l) => '> ' + l)
+                  .join('\n') + '\n',
+              );
+              selection = '';
+            "
+          >
+            <Quote />引用选中文本</button
+          ><Composer
+            v-show="!session?.readOnlyReason"
+            ref="composer"
+            v-model="draft"
+            :scope="draftKey"
+            :rows="rows"
+            :model="session?.model ?? null"
+            :thinking="session?.thinking ?? ''"
+            :preset="preset"
+            :busy="!!session?.busy"
+            :waiting="
+              !catalog ||
+              !!connection ||
+              sending ||
+              creating ||
+              changing ||
+              (native && (!session?.revision || !!session.readOnlyReason))
+            "
+            :scope-pending="creating"
+            :modifier="prefs.modifier"
+            :submit="send"
+            @panel="show"
+            @command="command"
+            @reference="reference"
+            @stop="stop"
+            @error="notice = $event"
+          />
         </div>
       </section>
     </main>
@@ -672,7 +684,7 @@ onUnmounted(() => {
       :prefs="prefs"
       :root="root"
       :model="session?.model ?? null"
-      :native="native"
+      :read-only="!!session?.readOnlyReason"
       :busy="!!session?.busy || changing"
       @close="closePanel"
       @model="configure('model', $event)"
@@ -764,8 +776,9 @@ onUnmounted(() => {
           <ExternalLink />新标签打开</button
         ><button class="choice" :disabled="!session || creating || !!session?.busy" @click="fork">
           <GitFork />创建独立副本</button
-        ><button v-if="!native" class="choice" @click="show('rename')"><Pencil />重命名</button
-        ><button v-if="!native" class="choice" @click="show('info')"><Info />会话信息</button
+        ><button v-if="!session?.readOnlyReason" class="choice" @click="show('rename')">
+          <Pencil />重命名</button
+        ><button v-if="!session?.readOnlyReason" class="choice" @click="show('info')"><Info />会话信息</button
         ><button
           class="choice"
           :disabled="!session"

@@ -80,6 +80,16 @@ test('packed npm install -> Pi discovers /vue-desk -> command serves Vue and sta
     const api = client({ url });
     const s = await ok(await api('sessions', 'POST', {}), 201);
     assert.equal((await ok(await api(`sessions/${s.id}`))).model, 'desk-fixture/desk-test');
+    // The managed extension must also resume a native file using the host SDK (no physical peer).
+    const { SessionManager } = await import('@earendil-works/pi-coding-agent');
+    const native = SessionManager.create(f.cwd);
+    native.appendMessage({ role: 'user', content: 'saved before install check', timestamp: Date.now() });
+    const [row] = (await ok(await api('library?refresh=1'))).sessions, path = `sessions/${row.id}`;
+    const view = await ok(await api(path));
+    assert.equal(view.nativeId, native.getSessionId());
+    await ok(await api(path + '/messages', 'POST', { text: 'continue via installed extension', revision: view.revision }), 202);
+    await until(async () => !(await ok(await api(path))).busy);
+    assert.equal(SessionManager.open(native.getSessionFile()).getBranch().at(-1).message.role, 'assistant');
     send({ type: 'prompt', message: '/vue-desk stop' });
     await get(e => e.type === 'extension_ui_request' && e.message?.includes('已关闭'));
     await assert.rejects(fetch(new URL(url).origin));

@@ -15,7 +15,7 @@ export default function vueDesk(pi: sdk.ExtensionAPI) {
     }
   }
   pi.registerCommand('vue-desk', {
-    description: 'Open a local Vue desk with separate Pi sessions (url: print link only; stop: shut down).',
+    description: 'Open a local Vue desk and continue saved Pi sessions (url: print link only; stop: shut down).',
     async handler(args, ctx) {
       try {
         const action = args.trim();

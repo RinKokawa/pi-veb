@@ -22,7 +22,7 @@ const props = defineProps<{
   prefs: Preferences;
   root: string;
   model: string | null;
-  native: boolean;
+  readOnly: boolean;
   busy: boolean;
 }>();
 const emit = defineEmits<{ close: []; model: [key: string]; insert: [text: string] }>();
@@ -407,10 +407,10 @@ onUnmounted(() => {
                 <dt>Pi 默认模型</dt>
                 <dd>{{ model.key === defaultKey ? '是' : '否' }}</dd>
               </dl>
-              <button class="accent" :disabled="busy || native" @click="useModel(model.key)">
+              <button class="accent" :disabled="busy || readOnly" @click="useModel(model.key)">
                 {{ model.key === props.model ? '重新选择此模型' : '在会话中使用' }}
               </button>
-              <p v-if="native || busy" class="muted">只读记录或正在运行的会话不能切换模型。</p></template
+              <p v-if="readOnly || busy" class="muted">只读记录或正在运行的会话不能切换模型。</p></template
             >
             <template v-else-if="resource"
               ><p>{{ resource.description }}</p>
@@ -418,7 +418,7 @@ onUnmounted(() => {
                 ><h3>指令</h3>
                 <small v-if="docState">{{ docState }}</small
                 ><MarkdownBody v-else :text="doc || '无正文。'" /><button
-                  v-if="doc && !native"
+                  v-if="doc && !readOnly"
                   class="accent"
                   @click="useExcerpt(`[${label}：${resource.name}]\n${doc.slice(0, 6000)}\n`)"
                 >

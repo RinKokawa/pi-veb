@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { lstat, open, readdir, realpath, type FileHandle } from 'node:fs/promises';
+import { open, readdir, realpath, type FileHandle } from 'node:fs/promises';
+import type { BigIntStats } from 'node:fs';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { lineOf, sessionTitle } from './conversation.js';
 import { Fault } from './fault.js';
@@ -10,7 +11,35 @@ import type { PiSdk } from './store.js';
 const norm = (p: string) => (process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p));
 const key = (p: string) => createHash('sha256').update(norm(p)).digest('hex').slice(0, 24);
 const projectOf = (path: string): Project => ({ id: key(path), path, name: basename(path) || path });
-type Record = Summary & { project: string; file: string };
+type IndexedRecord = Summary & { project: string; file: string; nativeId: string };
+export type NativeRecord = IndexedRecord & {
+  revision: string;
+  size: number;
+  complete: boolean;
+  readOnlyReason?: string;
+};
+const revisionOf = (s: BigIntStats) => `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
+
+export function transcriptWindow(count: number, at: (i: number) => ChatLine | null) {
+  const messages: ChatLine[] = [];
+  let chars = 0,
+    truncated = false;
+  for (let i = count - 1; i >= 0; i--) {
+    let line = at(i);
+    if (!line) continue;
+    if (line.text.length > 64000) {
+      line = { ...line, text: line.text.slice(0, 64000) + '\n…' };
+      truncated = true;
+    }
+    messages.push(line);
+    chars += line.text.length;
+    if (chars >= 512000 || messages.length >= 700) {
+      truncated ||= i > 0;
+      break;
+    }
+  }
+  return { messages: messages.reverse(), truncated };
+}
 async function slice(file: FileHandle, start: number, size: number) {
   const bytes = Buffer.alloc(size);
   const { bytesRead } = await file.read(bytes, 0, size, start);
@@ -21,7 +50,7 @@ async function slice(file: FileHandle, start: number, size: number) {
 export class PiLibrary {
   readonly home: Project;
   private projects = new Map<string, Project>();
-  private records = new Map<string, Record>();
+  private records = new Map<string, IndexedRecord>();
   private checked = 0;
   private registered = new Map<string, Project>();
   private scanJob?: Promise<void>;
@@ -36,7 +65,7 @@ export class PiLibrary {
   private async scan() {
     const root = join(this.agentDir, 'sessions');
     const projects = new Map(this.registered).set(this.home.id, this.home),
-      records = new Map<string, Record>();
+      records = new Map<string, IndexedRecord>();
     const permitted = new Set(projects.keys());
     const dirs = await readdir(root, { withFileTypes: true }).catch((err: NodeJS.ErrnoException) => {
       if (err.code === 'ENOENT') return [];
@@ -63,6 +92,8 @@ export class PiLibrary {
           const h = entries[0];
           if (
             h?.type !== 'session' ||
+            typeof h.id !== 'string' ||
+            !h.id ||
             typeof h.cwd !== 'string' ||
             !isAbsolute(h.cwd) ||
             /^[/\\]{2}/.test(h.cwd)
@@ -87,6 +118,7 @@ export class PiLibrary {
           records.set(id, {
             id,
             file: path,
+            nativeId: h.id,
             project: project.id,
             updated: st.mtimeMs,
             busy: false,
@@ -138,47 +170,105 @@ export class PiLibrary {
     if (!actual || key(actual) !== id) throw new Fault(404, '项目目录已移动或不可用。');
     return p;
   }
-  async record(id: string, project: string) {
+  // The index is a discovery cache, not authority to write a path. Recheck both the
+  // physical file and its header on use, before handing a filename to a persistent SDK manager.
+  private async inspect<T>(id: string, project: string, use: (r: NativeRecord, f: FileHandle) => Promise<T>) {
     if (!this.checked) await this.index();
     const r = this.records.get(id);
     if (!r || r.project !== project) throw new Fault(404, '找不到这个项目的 Pi 记录。');
-    const st = await lstat(r.file).catch(() => null);
-    if (!st?.isFile() || norm(await realpath(r.file)) !== norm(r.file))
-      throw new Fault(404, '记录文件已移动。');
-    return r;
-  }
-  async view(id: string, project: string): Promise<NativeView> {
-    const r = await this.record(id, project),
-      file = await open(r.file, 'r');
+    const actual = await realpath(r.file).catch(() => '');
+    if (!actual || norm(actual) !== norm(r.file)) throw new Fault(404, '记录文件已移动。');
+    const file = await open(actual, 'r').catch(() => null);
+    if (!file) throw new Fault(404, '无法打开 Pi 记录。');
     try {
-      const { size } = await file.stat();
-      let truncated = size > 12 * 1024 * 1024;
-      const n = truncated ? Math.min(size, 1024 * 1024) : size;
-      const entries = this.sdk.parseSessionEntries(await slice(file, size - n, n));
-      const branch = !truncated
-        ? this.sdk.SessionManager.inMemory(this.projects.get(project)!.path, undefined, entries).getBranch()
-        : entries;
-      const messages: ChatLine[] = [];
-      let chars = 0;
-      for (let i = branch.length - 1; i >= 0; i--) {
-        const e = branch[i];
-        if (e.type !== 'message') continue;
-        const line = lineOf(e.message);
-        if (!line) continue;
-        if (line.text.length > 64000) {
-          line.text = line.text.slice(0, 64000) + '\n…';
-          truncated = true;
-        }
-        messages.push(line);
-        chars += line.text.length;
-        if (chars >= 512000 || messages.length >= 700) {
-          truncated ||= i > 0;
-          break;
-        }
-      }
-      return { messages: messages.reverse(), truncated };
+      const st = await file.stat({ bigint: true }),
+        size = Number(st.size);
+      if (!st.isFile() || !size) throw new Fault(404, '记录文件已移动或为空。');
+      const head = await slice(file, 0, Math.min(65536, size));
+      const h = this.sdk.parseSessionEntries(head.split('\n', 1)[0])[0];
+      if (
+        h?.type !== 'session' ||
+        h.id !== r.nativeId ||
+        typeof h.cwd !== 'string' ||
+        !isAbsolute(h.cwd) ||
+        /^[/\\]{2}/.test(h.cwd) ||
+        key(h.cwd) !== project
+      )
+        throw new Fault(409, 'Pi 会话标识或工作目录已变化，请刷新会话列表。');
+      const complete = (size <= 65536 ? head.slice(-1) : await slice(file, size - 1, 1)) === '\n';
+      const stamp = revisionOf(st);
+      const revision = createHash('sha256').update(r.nativeId).update('\0').update(stamp).digest('base64url');
+      const readOnlyReason =
+        size > 64 * 1024 * 1024
+          ? '此记录超过 64 MiB，请在 Pi 终端继续。'
+          : !complete
+            ? '文件末行尚未写完，请等终端保存后刷新。'
+            : h.version !== 3 || st.nlink !== 1n
+              ? '此记录的格式或链接不支持原位写入，请使用 Pi 终端。'
+              : undefined;
+      const value = await use(
+        { ...r, size, updated: Number(st.mtimeMs), revision, readOnlyReason, complete },
+        file,
+      );
+      if (revisionOf(await file.stat({ bigint: true })) !== stamp)
+        throw new Fault(409, 'Pi 记录正在变化，请等另一端完成后刷新。');
+      return value;
     } finally {
       await file.close();
     }
+  }
+  record(id: string, project: string) {
+    return this.inspect(id, project, async (r) => r);
+  }
+  // For read-only SDK inspectors. An in-memory manager cannot repair, migrate or append to the source.
+  memory(id: string, project: string) {
+    return this.inspect(id, project, async (r, file) => {
+      if (r.readOnlyReason) throw new Fault(409, r.readOnlyReason);
+      const entries = this.sdk.parseSessionEntries(await slice(file, 0, r.size));
+      return this.sdk.SessionManager.inMemory(this.projects.get(project)!.path, undefined, entries);
+    });
+  }
+  async view(id: string, project: string): Promise<NativeView> {
+    const detail = await this.inspect(id, project, async (r, file) => {
+      const tail = r.size > 12 * 1024 * 1024;
+      const n = tail ? 1024 * 1024 : r.size;
+      const entries = this.sdk.parseSessionEntries(await slice(file, r.size - n, n));
+      const manager = tail
+        ? null
+        : this.sdk.SessionManager.inMemory(this.projects.get(project)!.path, undefined, entries);
+      const branch = manager?.getBranch() ?? entries;
+      const window = transcriptWindow(branch.length, (i) => {
+        const e = branch[i];
+        return e.type === 'message' ? lineOf(e.message) : null;
+      });
+      const ctx = manager?.buildSessionContext();
+      const first = branch.find((e) => e.type === 'message' && e.message.role === 'user');
+      return {
+        id,
+        nativeId: r.nativeId,
+        title: manager
+          ? sessionTitle(
+              manager.getSessionName(),
+              first?.type === 'message' ? lineOf(first.message)?.text : r.title,
+            )
+          : r.title,
+        updated: r.updated,
+        busy: false,
+        model: ctx?.model ? `${ctx.model.provider}/${ctx.model.modelId}` : null,
+        thinking: ctx?.thinkingLevel ?? '',
+        partial: '',
+        error: null,
+        revision: r.revision,
+        readOnlyReason: r.readOnlyReason,
+        ...window,
+        truncated: tail || window.truncated,
+      };
+    });
+    const row = this.records.get(id);
+    if (row?.nativeId === detail.nativeId && row.project === project) {
+      row.title = detail.title;
+      row.updated = detail.updated;
+    }
+    return detail;
   }
 }

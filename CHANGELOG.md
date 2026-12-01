@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0 — Continue native Pi sessions in place
+
+- Select a saved Pi session and send directly. The original JSONL, session ID and branch survive a terminal → web → terminal handoff. Creating a Desk copy is optional; existing Desk sessions and profile paths are unchanged.
+- Browsing is non-writing. Refresh reads the latest disk history; stale sends keep their drafts. Web tabs share each running turn/stop, and different Desk profiles cannot write the same native record at once. A Pi terminal must take turns, not write concurrently.
+- Native writes stay scoped to the selected project and current tool permissions. Large or unfinished files remain previewable without an implicit repair or migration.
+
 ## 0.4.0 — Workbench subpages
 
 - Match the reference's six-section settings window, phone drill-down, inline session inspectors and anchored composer menus. Appearance, typography, message options and file placement apply to the actual workspace.

@@ -221,8 +221,8 @@ function activate(n: HistoryItem) {
       <section>
         <h4>会话</h4>
         <p>{{ session?.title }}</p>
-        <button :title="id" @click="emit('copy', id)">
-          <code class="ell">{{ id }}</code
+        <button :title="session?.nativeId ?? id" @click="emit('copy', session?.nativeId ?? id)">
+          <code class="ell">{{ session?.nativeId ?? id }}</code
           ><Copy />
         </button>
         <p>{{ root }}</p>
@@ -262,7 +262,9 @@ function activate(n: HistoryItem) {
         <h4>本地工作区</h4>
         <p>{{ root }}</p>
         <p>{{ debug.mode }} · {{ debug.projects }} 个已打开项目</p>
-        <button v-if="id && !native" class="accent" @click="emit('info')">查看会话信息</button>
+        <button v-if="id && !session?.readOnlyReason" class="accent" @click="emit('info')">
+          查看会话信息
+        </button>
       </section>
       <section>
         <h4>会话</h4>
