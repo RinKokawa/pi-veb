@@ -1,0 +1,8 @@
+node_modules/
+*.tgz
+*.log
+.env
+.env.*
+.pi/
+test-results/
+.DS_Store

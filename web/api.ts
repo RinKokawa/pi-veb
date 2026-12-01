@@ -1,0 +1,50 @@
+import type { Update } from '../src/protocol';
+
+const link = new URL(location.href);
+const supplied = new URLSearchParams(link.hash.slice(1)).get('key');
+const storageKey = 'pi-vue-desk.key';
+let token = supplied;
+try {
+  if (supplied) sessionStorage.setItem(storageKey, supplied);
+  else token = sessionStorage.getItem(storageKey);
+} catch { /* Private browsing can disable storage. Keep this page usable. */ }
+if (supplied) { link.hash = ''; history.replaceState(null, '', link); }
+
+export function openTab() {
+  const url = new URL(location.href);
+  if (token) url.hash = new URLSearchParams({ key: token }).toString();
+  window.open(url.href, '_blank', 'noopener,noreferrer');
+}
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+async function request(path: string, options: RequestInit = {}) {
+  if (!token) throw new ApiError(401, '请从终端用带有 #key 的完整 Desk 链接打开。');
+  const res = await fetch(`/api/${path}`, {
+    ...options, headers: { Authorization: `Bearer ${token}`, ...(options.body ? { 'Content-Type': 'application/json' } : {}) },
+    cache: 'no-store', credentials: 'omit', redirect: 'error',
+  });
+  if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({}))).error ?? `HTTP ${res.status}`);
+  return res;
+}
+export async function api<T>(path: string, method = 'GET', data?: unknown): Promise<T> {
+  return (await request(path, { method, body: data === undefined ? undefined : JSON.stringify(data) })).json();
+}
+export async function updates(id: string, signal: AbortSignal, receive: (value: Update) => void) {
+  const res = await request(`sessions/${id}/events`, { signal });
+  const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+  let tail = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) throw new Error('与 Desk 的连接已断开。');
+      tail += value;
+      let end;
+      while ((end = tail.indexOf('\n')) !== -1) {
+        const record = tail.slice(0, end);
+        tail = tail.slice(end + 1);
+        if (record && !signal.aborted) receive(JSON.parse(record) as Update);
+      }
+    }
+  } finally { reader.releaseLock(); }
+}

@@ -1,0 +1,160 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { readdir, readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { extname } from 'node:path';
+import { DeskStore } from './store.js';
+import { errorText, Fault } from './fault.js';
+const limit = 128 * 1024;
+const headers = {
+    'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+};
+function json(res, status, data) {
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify(data));
+}
+async function body(req) {
+    if (req.headers['content-type']?.split(';')[0].trim() !== 'application/json')
+        throw new Fault(415, 'Expected application/json.');
+    if (Number(req.headers['content-length']) > limit)
+        throw new Fault(413, 'Message too large.');
+    const chunks = [];
+    let bytes = 0;
+    for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+        bytes += chunk.length;
+        if (bytes > limit) {
+            req.resume();
+            throw new Fault(413, 'Message too large.');
+        }
+        chunks.push(chunk);
+    }
+    try {
+        const data = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        if (data && typeof data === 'object' && !Array.isArray(data))
+            return data;
+    }
+    catch { /* Return one predictable client error. */ }
+    throw new Fault(400, 'Expected a JSON object.');
+}
+function text(value, max) {
+    if (typeof value !== 'string' || !value.trim() || value.length > max)
+        throw new Fault(400, `Expected 1–${max} characters.`);
+    return value.trim();
+}
+async function loadAssets() {
+    const root = new URL('./public/', import.meta.url);
+    const names = ['index.html', 'favicon.svg', 'third-party.txt', ...(await readdir(new URL('assets/', root))).map(f => `assets/${f}`)];
+    const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
+    const files = new Map();
+    for (const f of names) {
+        const type = types[extname(f)];
+        if (type)
+            files.set(f === 'index.html' ? '/' : `/${f}`, { type, bytes: await readFile(new URL(f, root)) });
+    }
+    return files;
+}
+export async function startDesk(options) {
+    const files = await loadAssets();
+    // Native ESM in the CLI resolves its npm peer; a managed Pi install instead
+    // passes the host-mapped SDK from the extension entrypoint (no physical peer).
+    const sdk = options.sdk ?? await import('@earendil-works/pi-coding-agent');
+    const store = await DeskStore.start(sdk, options.cwd, options.mode ?? 'read-only', options.agentDir);
+    const token = randomBytes(32).toString('base64url');
+    const expected = Buffer.from(`Bearer ${token}`);
+    let host = '';
+    const server = createServer((req, res) => {
+        for (const [key, value] of Object.entries(headers))
+            res.setHeader(key, value);
+        void handle(req, res).catch(err => {
+            if (res.destroyed || res.headersSent) {
+                res.destroy();
+                return;
+            }
+            json(res, err instanceof Fault ? err.status : 500, { error: err instanceof Fault ? err.message : 'Desk could not complete the request.' });
+            if (!(err instanceof Fault))
+                console.error('Pi Vue Desk:', errorText(err));
+        });
+    });
+    async function handle(req, res) {
+        const origin = `http://${host}`;
+        if (req.headers.host !== host || (req.headers.origin !== undefined && req.headers.origin !== origin))
+            throw new Fault(403, 'Local Desk requests only.');
+        const path = new URL(req.url ?? '/', origin).pathname;
+        if (!path.startsWith('/api/')) {
+            const asset = files.get(path);
+            if (req.method !== 'GET' || !asset)
+                throw new Fault(404, 'Not found.');
+            res.writeHead(200, { 'Content-Type': `${asset.type}; charset=utf-8` });
+            return res.end(asset.bytes);
+        }
+        const auth = Buffer.from(req.headers.authorization ?? '');
+        if (auth.length !== expected.length || !timingSafeEqual(auth, expected))
+            throw new Fault(401, '请用启动 Desk 时给出的完整链接重新打开。');
+        if (path === '/api/sessions') {
+            if (req.method === 'GET')
+                return json(res, 200, store.catalog());
+            if (req.method === 'POST') {
+                await body(req);
+                return json(res, 201, await store.create());
+            }
+        }
+        const route = /^\/api\/sessions\/([\w-]+)(?:\/(events|messages|stop))?$/.exec(path);
+        if (!route)
+            throw new Fault(404, 'Not found.');
+        const [, id, action] = route;
+        const conversation = await store.open(id);
+        if (!action && req.method === 'PATCH') {
+            conversation.rename(text((await body(req)).title, 160));
+            return json(res, 200, conversation.summary());
+        }
+        if (!action && req.method === 'GET')
+            return json(res, 200, conversation.snapshot());
+        if (action === 'messages' && req.method === 'POST') {
+            await conversation.send(text((await body(req)).text, 32000));
+            return json(res, 202, { ok: true });
+        }
+        if (action === 'stop' && req.method === 'POST') {
+            await body(req);
+            await conversation.stop();
+            return json(res, 200, { ok: true });
+        }
+        if (action === 'events' && req.method === 'GET') {
+            if (res.destroyed)
+                return;
+            res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8' });
+            const off = conversation.listen(event => {
+                if (res.destroyed)
+                    return;
+                if (res.writableLength > 1024 * 1024) {
+                    res.destroy();
+                    return;
+                } // slow tab can reconnect to a fresh snapshot
+                res.write(JSON.stringify(event) + '\n');
+            });
+            res.once('close', off);
+            return;
+        }
+        throw new Fault(405, 'Method not allowed.');
+    }
+    try {
+        await new Promise((resolve, reject) => {
+            server.once('error', reject);
+            server.listen(options.port ?? 0, '127.0.0.1', () => { server.off('error', reject); resolve(); });
+        });
+        const address = server.address();
+        if (!address || typeof address === 'string')
+            throw new Error('No loopback port assigned.');
+        host = `127.0.0.1:${address.port}`;
+    }
+    catch (err) {
+        await store.close();
+        throw err;
+    }
+    let closed;
+    const shutdown = async () => {
+        const drained = new Promise(resolve => server.close(() => resolve()));
+        server.closeAllConnections();
+        await Promise.all([drained, store.close()]);
+    };
+    return { url: `http://${host}/#key=${token}`, close: () => closed ??= shutdown() };
+}
