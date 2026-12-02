@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue';
+import { onMounted, onBeforeUnmount, ref } from 'vue';
 import { X } from '@lucide/vue';
 const props = defineProps<{ title: string; anchor: HTMLElement | null }>();
 const emit = defineEmits<{ close: [] }>();
@@ -54,7 +54,8 @@ onMounted(() => {
   window.addEventListener('resize', place);
   el.querySelector<HTMLElement>('[data-focus], [data-item]:not(:disabled)')?.focus();
 });
-onUnmounted(() => {
+onBeforeUnmount(() => {
+  box.value?.close();
   observer?.disconnect();
   window.removeEventListener('resize', place);
 });

@@ -53,7 +53,7 @@ test(
   'all-project sidebar: independent folds, direct selection, aliases and pins, global dates/search, project new tab and group-local creation',
   { timeout: 65000 },
   async (t) => {
-    const { page, nav, list, input, api, ctx, right, errors } = await setup(t);
+    const { page, nav, list, input, api, ctx, left, right, errors } = await setup(t);
     const at = () => new URL(page.url()).searchParams;
     await input.fill('parked home draft');
     await button(list, 'app · right').click();
@@ -63,7 +63,8 @@ test(
     assert.equal(await group.locator('.session-row').count(), 6);
     await group.getByRole('button', { name: /显示更多/ }).click();
     assert.equal(await group.locator('.session-row').count(), 8);
-    const d = await manage(page, list, 'app · right');
+    await button(list, 'app · right').click({ button: 'right' });
+    const d = menu(page, 'app · right');
     await button(d, '置顶项目').click();
     await page.waitForFunction(
       () => document.querySelector('.group-head .project-line')?.getAttribute('aria-label') === 'app · right',
@@ -112,7 +113,10 @@ test(
       right.id,
     );
     await page.reload();
-    await page.getByText('create only here', { exact: true }).waitFor();
+    await page
+      .getByRole('region', { name: '聊天记录' })
+      .getByText('create only here', { exact: true })
+      .waitFor();
     assert.equal(await list.locator('.project-line').first().getAttribute('aria-label'), '常用项目');
     await mkdir('test-results/ui', { recursive: true });
     await page.screenshot({ path: 'test-results/ui/project-groups.png' });
@@ -125,7 +129,9 @@ test(
     await page.screenshot({ path: 'test-results/ui/project-picker-phone.png' });
     await picker.locator('.project-options button').click();
     await page.waitForFunction(
-      () => location.search.includes('project=') && !document.querySelector('aside.sidebar'),
+      (id) =>
+        new URL(location.href).searchParams.get('project') === id && !document.querySelector('aside.sidebar'),
+      left.id,
     );
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.deepEqual(errors, []);
@@ -147,6 +153,22 @@ test(
       .getByRole('region', { name: 'app · right', exact: true })
       .getByRole('button', { name: /显示更多/ })
       .click();
+    // A locked target leaves the current URL, file and draft in place.
+    await page.route(
+      '**/api/sessions',
+      (r) =>
+        r.fulfill({
+          status: 409,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'fixture: locked project' }),
+        }),
+      { times: 1 },
+    );
+    await list.getByRole('button', { name: /left saved 1/ }).click();
+    await page.getByText('fixture: locked project', { exact: true }).waitFor();
+    assert.equal(new URL(page.url()).searchParams.has('project'), false);
+    assert.equal(await input.inputValue(), 'home text');
+    await pane.getByText('home file', { exact: true }).waitFor();
     let release, start;
     const gate = new Promise((r) => (release = r)),
       started = new Promise((r) => (start = r));
