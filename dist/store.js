@@ -23,6 +23,13 @@ function deskResources(sdk) {
         async reload() { },
     };
 }
+export function deskSessionDir(cwd, agentDir, profile = 'default') {
+    if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(profile))
+        throw new Error('无效会话配置名。');
+    const base = join(agentDir, 'pi-vue-desk');
+    const identity = process.platform === 'win32' ? cwd.toLowerCase() : cwd;
+    return join(profile === 'default' ? base : join(base, 'profiles', profile), 'sessions', createHash('sha256').update(identity).digest('hex'));
+}
 export class DeskStore {
     sdk;
     cwd;
@@ -44,11 +51,7 @@ export class DeskStore {
         const cwd = await realpath(workspace);
         if (!(await stat(cwd)).isDirectory())
             throw new Error('Workspace must be a directory.');
-        const identity = process.platform === 'win32' ? cwd.toLowerCase() : cwd;
-        if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(profile))
-            throw new Error('无效会话配置名。');
-        const base = join(agentDir, 'pi-vue-desk');
-        const dir = join(profile === 'default' ? base : join(base, 'profiles', profile), 'sessions', createHash('sha256').update(identity).digest('hex'));
+        const dir = deskSessionDir(cwd, agentDir, profile);
         await mkdir(dir, { recursive: true, mode: 0o700 });
         let lost = false;
         let store;

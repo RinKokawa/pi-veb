@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0 — Project navigation
+
+- List authorized projects in the sidebar. Expand without switching, open a session directly, search across groups, or toggle a dated list. A group's plus targets its cwd; its menu pins, renames, moves, folds and opens it in Files or in a new tab.
+- A searchable desktop/phone picker is shared by the file tree and empty composer. Known linked checkouts group under their authorized main checkout without expanding filesystem access. Switching validates the destination first and preserves scoped drafts and file tabs.
+- Store project names, pins, order and explicitly added child folders in the home Desk profile, not in project files or transcripts. Read summaries of unopened Desk histories without acquiring their locks. No destructive project or Git operations.
+
 ## 0.5.0 — Continue native Pi sessions in place
 
 - Select a saved Pi session and send directly. The original JSONL, session ID and branch survive a terminal → web → terminal handoff. Creating a Desk copy is optional; existing Desk sessions and profile paths are unchanged.

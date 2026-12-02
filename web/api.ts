@@ -15,8 +15,13 @@ if (supplied) {
   history.replaceState(null, '', link);
 }
 
-export function openTab(sessionId?: string) {
+export function openTab(sessionId?: string, projectId?: string) {
   const url = new URL(location.href);
+  if (projectId !== undefined) {
+    if (projectId) url.searchParams.set('project', projectId);
+    else url.searchParams.delete('project');
+    url.searchParams.delete('session');
+  }
   if (sessionId) url.searchParams.set('session', sessionId);
   if (token) url.hash = new URLSearchParams({ key: token }).toString();
   window.open(url.href, '_blank', 'noopener,noreferrer');
@@ -29,9 +34,9 @@ export class ApiError extends Error {
     super(message);
   }
 }
-async function request(path: string, options: RequestInit = {}) {
+async function request(path: string, options: RequestInit = {}, scope?: string) {
   if (!token) throw new ApiError(401, '请从终端用带有 #key 的完整 Desk 链接打开。');
-  const project = new URL(location.href).searchParams.get('project');
+  const project = scope ?? new URL(location.href).searchParams.get('project');
   const res = await fetch(`/api/${path}`, {
     ...options,
     headers: {
@@ -47,9 +52,9 @@ async function request(path: string, options: RequestInit = {}) {
     throw new ApiError(res.status, (await res.json().catch(() => ({}))).error ?? `HTTP ${res.status}`);
   return res;
 }
-export async function api<T>(path: string, method = 'GET', data?: unknown): Promise<T> {
+export async function api<T>(path: string, method = 'GET', data?: unknown, scope?: string): Promise<T> {
   return (
-    await request(path, { method, body: data === undefined ? undefined : JSON.stringify(data) })
+    await request(path, { method, body: data === undefined ? undefined : JSON.stringify(data) }, scope)
   ).json();
 }
 export async function fileBlob(path: string, signal?: AbortSignal) {

@@ -1,5 +1,14 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import type { Catalog, Detail, ImageInput, Library, Summary, Update } from '../src/protocol';
+import type {
+  Catalog,
+  Detail,
+  ImageInput,
+  Library,
+  ProjectLayout,
+  ProjectRow,
+  Summary,
+  Update,
+} from '../src/protocol';
 import { api, ApiError, updates } from './api';
 import { displayTabTitle } from './title';
 
@@ -12,10 +21,18 @@ export function useDesk() {
     id = ref('');
   const home = computed(() => library.value?.home ?? ''),
     currentProject = computed(() => project.value || home.value);
-  const rows = computed(() => [
-    ...(catalog.value?.sessions ?? []),
-    ...(library.value?.sessions.filter((s) => s.project === currentProject.value) ?? []),
+  const allRows = computed<ProjectRow[]>(() => [
+    ...(library.value?.sessions ?? []),
+    ...(library.value?.deskSessions.filter((r) => !catalog.value || r.project !== currentProject.value) ??
+      []),
+    ...(catalog.value?.sessions.map((r) => ({ ...r, project: currentProject.value })) ?? []),
   ]);
+  const rows = computed(() => allRows.value.filter((r) => r.project === currentProject.value));
+  const moving = ref(false);
+  let navigation = 0,
+    libraryTicket = 0,
+    catalogTicket = 0;
+  const parkedSessions = new Map<string, string>();
   const session = ref<Detail | null>(null),
     native = computed(() => id.value.startsWith('pi-'));
   const title = computed(
@@ -60,6 +77,8 @@ export function useDesk() {
     history.replaceState(null, '', url);
   }
   function select(next: string) {
+    navigation++;
+    moving.value = false;
     notice.value = '';
     locationFor(project.value, next);
     if (next === id.value && native.value) reload.value++;
@@ -85,29 +104,78 @@ export function useDesk() {
     ];
   }
   async function refreshLibrary(force = false) {
+    const ticket = ++libraryTicket;
     try {
-      library.value = await api<Library>(`library${force ? '?refresh=1' : ''}`);
+      const next = await api<Library>(`library${force ? '?refresh=1' : ''}`);
+      if (ticket !== libraryTicket) return;
+      if (library.value && library.value.layout.revision > next.layout.revision)
+        next.layout = library.value.layout;
+      library.value = next;
+    } catch (e) {
+      if (ticket === libraryTicket) notice.value = describe(e);
+    }
+  }
+  async function arrange(change: Record<string, unknown>) {
+    try {
+      const layout = await api<ProjectLayout>('projects/layout', 'PATCH', change);
+      if (library.value && layout.revision >= library.value.layout.revision) library.value.layout = layout;
+      return true;
     } catch (e) {
       notice.value = describe(e);
+      return false;
     }
   }
   async function refresh() {
-    const p = project.value;
+    const p = project.value,
+      ticket = ++catalogTicket;
     try {
       const c = await api<Catalog>('sessions');
-      if (p === project.value) catalog.value = c;
+      if (ticket === catalogTicket && p === project.value) catalog.value = c;
     } catch (e) {
-      if (p === project.value) notice.value = describe(e);
+      if (ticket === catalogTicket && p === project.value) notice.value = describe(e);
     }
   }
-  async function switchProject(p: string) {
-    const next = p === home.value ? '' : p;
-    if (next === project.value) return;
-    select('');
-    catalog.value = null;
-    locationFor(next, '');
-    project.value = next;
-    await refresh();
+  // A group header never navigates. For a row/picker, verify the destination before
+  // changing the URL, stream or draft. A slow/missing/locked workspace cannot replace a later pick.
+  async function switchProject(p: string, target?: string) {
+    const next = p === home.value ? '' : p,
+      ticket = ++navigation;
+    if (next === project.value) {
+      moving.value = false;
+      if (target !== undefined) select(target);
+      return true;
+    }
+    moving.value = true;
+    try {
+      const c = await api<Catalog>('sessions', 'GET', undefined, next);
+      if (ticket !== navigation) return false;
+      const dest = next || home.value,
+        wanted = target ?? parkedSessions.get(dest) ?? '';
+      const exists =
+        c.sessions.some((r) => r.id === wanted) ||
+        library.value?.sessions.some((r) => r.project === dest && r.id === wanted);
+      if (target && !exists) throw Error('这条会话已不在目标项目中，请刷新列表。');
+      const cursor = exists ? wanted : '';
+      parkedSessions.set(currentProject.value, id.value);
+      if (library.value && catalog.value)
+        library.value.deskSessions = [
+          ...library.value.deskSessions.filter((r) => r.project !== currentProject.value),
+          ...catalog.value.sessions.map((r) => ({ ...r, project: currentProject.value })),
+        ];
+      catalogTicket++;
+      notice.value = '';
+      id.value = '';
+      locationFor(next, cursor);
+      project.value = next;
+      catalog.value = c;
+      id.value = cursor;
+      return true;
+    } catch (e) {
+      if (ticket === navigation) notice.value = describe(e);
+      return false;
+    } finally {
+      if (ticket === navigation) moving.value = false;
+    }
   }
   function receive(ev: Update) {
     if (ev.type === 'reload') {
@@ -161,15 +229,16 @@ export function useDesk() {
     { flush: 'sync' },
   );
   async function create(from?: string, through?: number) {
-    if (creating.value) return '';
+    if (creating.value || moving.value) return '';
     creating.value = true;
-    const p = project.value,
+    const ticket = navigation,
+      p = project.value,
       previousId = id.value;
     try {
       const row = await api<Summary>('sessions', 'POST', from ? { from, through } : {});
       if (p !== project.value) return '';
       merge(row);
-      if (id.value !== previousId) return '';
+      if (id.value !== previousId || ticket !== navigation) return '';
       select(row.id);
       return row.id;
     } catch (e) {
@@ -182,6 +251,7 @@ export function useDesk() {
   async function send(text: string, images: ImageInput[], moved?: (scope: string) => void) {
     if (
       sending.value ||
+      moving.value ||
       session.value?.readOnlyReason ||
       connection.value ||
       session.value?.busy ||
@@ -250,7 +320,15 @@ export function useDesk() {
     await Promise.all([refresh(), refreshLibrary(true)]);
     if (!active) return;
     const wanted = initial.get('session');
-    if (!id.value && wanted && rows.value.some((s) => s.id === wanted)) select(wanted);
+    if (!navigation && !id.value && wanted) {
+      if (rows.value.some((s) => s.id === wanted)) select(wanted);
+      else {
+        const found = allRows.value.filter((s) => s.id === wanted);
+        if (!initial.has('project') && found.length === 1) await switchProject(found[0].project, wanted);
+        else notice.value = '链接中的会话不在当前项目列表。';
+      }
+    }
+    if (!active) return;
     timer = window.setInterval(() => {
       if (!document.hidden) {
         void refresh();
@@ -267,6 +345,9 @@ export function useDesk() {
     library,
     project,
     currentProject,
+    allRows,
+    arrange,
+    moving,
     rows,
     id,
     session,

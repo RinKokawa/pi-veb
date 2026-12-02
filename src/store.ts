@@ -40,6 +40,17 @@ function deskResources(sdk: PiSdk): ResourceLoader {
   };
 }
 
+export function deskSessionDir(cwd: string, agentDir: string, profile = 'default') {
+  if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(profile)) throw new Error('无效会话配置名。');
+  const base = join(agentDir, 'pi-vue-desk');
+  const identity = process.platform === 'win32' ? cwd.toLowerCase() : cwd;
+  return join(
+    profile === 'default' ? base : join(base, 'profiles', profile),
+    'sessions',
+    createHash('sha256').update(identity).digest('hex'),
+  );
+}
+
 type Manager = ReturnType<PiSdk['SessionManager']['open']>;
 type RecordEntry = { path: string; saved: Summary; live?: Conversation; loading?: Promise<Conversation> };
 export class DeskStore {
@@ -63,14 +74,7 @@ export class DeskStore {
   ) {
     const cwd = await realpath(workspace);
     if (!(await stat(cwd)).isDirectory()) throw new Error('Workspace must be a directory.');
-    const identity = process.platform === 'win32' ? cwd.toLowerCase() : cwd;
-    if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(profile)) throw new Error('无效会话配置名。');
-    const base = join(agentDir, 'pi-vue-desk');
-    const dir = join(
-      profile === 'default' ? base : join(base, 'profiles', profile),
-      'sessions',
-      createHash('sha256').update(identity).digest('hex'),
-    );
+    const dir = deskSessionDir(cwd, agentDir, profile);
     await mkdir(dir, { recursive: true, mode: 0o700 });
     let lost = false;
     let store: DeskStore | undefined;

@@ -38,12 +38,24 @@ export interface Project {
   id: string;
   path: string;
   name: string;
+  /** Presentation group only. API requests always target the actual cwd's id. */
+  group?: string;
+  checkout?: string;
+}
+export type ProjectRow = Summary & { project: string };
+export interface ProjectLayout {
+  revision: number;
+  names: Record<string, string>;
+  pinned: string[];
+  order: string[];
 }
 export interface Library {
   home: string;
   wide: boolean;
   projects: Project[];
-  sessions: (Summary & { project: string })[];
+  sessions: ProjectRow[];
+  deskSessions: ProjectRow[];
+  layout: ProjectLayout;
 }
 export interface NativeView extends Detail {
   nativeId: string;

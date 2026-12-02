@@ -14,8 +14,8 @@ import {
 } from '@lucide/vue';
 import type { FileItem } from '../src/protocol';
 import { api } from './api';
-const props = defineProps<{ root: string; active: string; writable: boolean }>();
-const emit = defineEmits<{ open: [path: string]; changes: [] }>();
+const props = defineProps<{ root: string; active: string; writable: boolean; checkout?: string }>();
+const emit = defineEmits<{ open: [path: string]; changes: []; picker: [kind: string, el: HTMLElement] }>();
 const expanded = ref(new Set<string>()),
   cache = ref<Record<string, FileItem[]>>({}),
   open = ref(true),
@@ -127,6 +127,11 @@ const entries = computed(() => {
   add('', 0);
   return out;
 });
+defineExpose({
+  reveal: () => {
+    open.value = true;
+  },
+});
 async function choose(item: FileItem) {
   if (!item.directory) {
     target.value = item.path.split('/').slice(0, -1).join('/');
@@ -198,8 +203,22 @@ async function choose(item: FileItem) {
             autofocus /></label
         ><button :disabled="sending || !name.trim()">创建文件夹</button>
       </form>
-      <div class="rootpath" :title="root" dir="rtl">
-        <bdi>{{ root || '…' }}</bdi>
+      <div class="file-scope">
+        <button
+          class="rootpath"
+          :title="root"
+          aria-label="选择文件项目"
+          @click="emit('picker', 'projects', $event.currentTarget as HTMLElement)"
+        >
+          <bdi>{{ root || '选择项目…' }}</bdi></button
+        ><button
+          v-if="checkout"
+          :title="checkout"
+          aria-label="选择文件 worktree"
+          @click="emit('picker', 'checkouts', $event.currentTarget as HTMLElement)"
+        >
+          <GitBranch /><span class="ell">{{ checkout }}</span>
+        </button>
       </div>
       <input
         v-if="search"

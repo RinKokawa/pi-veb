@@ -172,7 +172,11 @@ function moveAttachments(from: string, to: string) {
     delete buckets.value[from];
   }
 }
-defineExpose({ focus: () => textarea.value?.focus(), moveAttachments });
+defineExpose({
+  focus: () => textarea.value?.focus(),
+  moveAttachments,
+  hasAttachments: (scope: string) => !!buckets.value[scope]?.length,
+});
 </script>
 <template>
   <div class="composer" :aria-busy="scopePending">
@@ -197,7 +201,7 @@ defineExpose({ focus: () => textarea.value?.focus(), moveAttachments });
           rows="1"
           maxlength="32000"
           :readonly="scopePending"
-          :placeholder="scopePending ? '正在准备新会话…' : '消息…输入 / 使用命令，输入 @ 查找文件'"
+          :placeholder="scopePending ? '正在准备工作区…' : '消息…输入 / 使用命令，输入 @ 查找文件'"
           @keydown="onKey"
         /><button v-if="busy" class="send stop" aria-label="停止生成" @click="emit('stop')">
           <Square />停止</button

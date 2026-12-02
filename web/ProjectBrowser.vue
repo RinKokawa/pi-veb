@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue';
-import { ArrowUp, Folder, ChevronRight, Check } from '@lucide/vue';
+import { ArrowUp, Folder, ChevronRight } from '@lucide/vue';
 import { api } from './api';
 import type { Library, FileItem, Project } from '../src/protocol';
-const props = defineProps<{ library: Library | null; current: string }>();
+const props = defineProps<{ library: Library | null }>();
 const emit = defineEmits<{ select: [id: string]; added: [id: string] }>();
 const listed = ref(''),
   field = ref(''),
@@ -17,8 +17,9 @@ function rel() {
     .find((p) => p.id === props.library?.home)
     ?.path.replaceAll('\\', '/')
     .replace(/\/+$/, '');
-  if (home && v === home) return '';
-  if (home && v.startsWith(home + '/')) v = v.slice(home.length + 1);
+  const cmp = (s: string) => (/^[A-Z]:/i.test(home ?? '') ? s.toLowerCase() : s);
+  if (home && cmp(v) === cmp(home)) return '';
+  if (home && cmp(v).startsWith(cmp(home) + '/')) v = v.slice(home.length + 1);
   return v === '.' ? '' : v;
 }
 async function move(path: string, choose = false) {
@@ -71,16 +72,8 @@ onUnmounted(() => ticket++);
         <Folder />{{ f.name }}<ChevronRight /></button
       ><small v-if="!pending && !folders.length">没有可浏览的子目录</small>
     </nav>
-    <details v-if="library?.projects.length">
-      <summary>已打开的项目 · {{ library.projects.length }}</summary>
-      <button v-for="p in library.projects" :key="p.id" class="choice" @click="emit('select', p.id)">
-        <Folder /><span
-          >{{ p.name }}<small>{{ p.path }}</small></span
-        ><Check v-if="p.id === current" />
-      </button>
-    </details>
     <footer>
-      <small>仅可选择已授权的目录。</small
+      <small>只添加启动目录内的文件夹。</small
       ><button class="accent" :disabled="pending || !library" @click="move(rel(), true)">选择此文件夹</button>
     </footer>
   </div>

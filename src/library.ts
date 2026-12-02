@@ -1,12 +1,14 @@
 import { createHash } from 'node:crypto';
 import { open, readdir, realpath, type FileHandle } from 'node:fs/promises';
 import type { BigIntStats } from 'node:fs';
-import { basename, isAbsolute, join, resolve } from 'node:path';
+import { basename, isAbsolute, join, resolve, relative, sep } from 'node:path';
 import { lineOf, sessionTitle } from './conversation.js';
 import { Fault } from './fault.js';
 import { folder } from './files.js';
-import type { ChatLine, Library, NativeView, Project, Summary } from './protocol.js';
-import type { PiSdk } from './store.js';
+import type { ChatLine, Library, NativeView, Project, ProjectRow, Summary } from './protocol.js';
+import { deskSessionDir, type PiSdk } from './store.js';
+import { ProjectLayoutFile } from './project-layout.js';
+import { labelCheckouts } from './project-checkouts.js';
 
 const norm = (p: string) => (process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p));
 const key = (p: string) => createHash('sha256').update(norm(p)).digest('hex').slice(0, 24);
@@ -51,6 +53,9 @@ export class PiLibrary {
   readonly home: Project;
   private projects = new Map<string, Project>();
   private records = new Map<string, IndexedRecord>();
+  private deskRows: ProjectRow[] = [];
+  private groupOrder: string[] = [];
+  private viewFile: ProjectLayoutFile;
   private checked = 0;
   private registered = new Map<string, Project>();
   private scanJob?: Promise<void>;
@@ -59,12 +64,46 @@ export class PiLibrary {
     cwd: string,
     private agentDir: string,
     private wide: boolean,
+    private profile = 'default',
   ) {
     this.home = projectOf(cwd);
+    this.viewFile = new ProjectLayoutFile(deskSessionDir(cwd, agentDir, profile));
+  }
+  // Summaries only: neither listing a group nor searching it opens a writer or takes its profile lock.
+  private async summary(file: FileHandle) {
+    const st = await file.stat();
+    if (!st.isFile()) return null;
+    const head = this.sdk.parseSessionEntries(await slice(file, 0, Math.min(65536, st.size)));
+    const h = head[0];
+    if (
+      h?.type !== 'session' ||
+      typeof h.id !== 'string' ||
+      !h.id ||
+      typeof h.cwd !== 'string' ||
+      !isAbsolute(h.cwd) ||
+      /^[/\\]{2}/.test(h.cwd)
+    )
+      return null;
+    const tail =
+      st.size > 65536 ? this.sdk.parseSessionEntries(await slice(file, st.size - 32768, 32768)) : [];
+    let first = '',
+      name = '';
+    for (const e of [...head, ...tail]) {
+      if (e.type === 'session_info' && typeof e.name === 'string') name = e.name;
+      if (!first && e.type === 'message' && e.message?.role === 'user') first = lineOf(e.message)?.text ?? '';
+    }
+    return { h, updated: st.mtimeMs, first, name };
   }
   private async scan() {
     const root = join(this.agentDir, 'sessions');
-    const projects = new Map(this.registered).set(this.home.id, this.home),
+    const saved = new Map<string, Project>();
+    for (const path of await this.viewFile.folders()) {
+      const p = await folder(this.home.path, path)
+        .then(projectOf)
+        .catch(() => null);
+      if (p) saved.set(p.id, p); // Revalidate stored relative paths, never restore an authority by ID alone.
+    }
+    const projects = new Map(saved).set(this.home.id, { ...this.home }),
       records = new Map<string, IndexedRecord>();
     const permitted = new Set(projects.keys());
     const dirs = await readdir(root, { withFileTypes: true }).catch((err: NodeJS.ErrnoException) => {
@@ -85,42 +124,18 @@ export class PiLibrary {
         const file = await open(path, 'r').catch(() => null);
         if (!file) continue;
         try {
-          const st = await file.stat();
-          if (!st.isFile()) continue;
-          const head = await slice(file, 0, Math.min(65536, st.size));
-          const entries = this.sdk.parseSessionEntries(head);
-          const h = entries[0];
-          if (
-            h?.type !== 'session' ||
-            typeof h.id !== 'string' ||
-            !h.id ||
-            typeof h.cwd !== 'string' ||
-            !isAbsolute(h.cwd) ||
-            /^[/\\]{2}/.test(h.cwd)
-          )
-            continue;
+          const meta = await this.summary(file);
+          if (!meta) continue;
+          const { h, name, first, updated } = meta;
           const project = projectOf(resolve(h.cwd));
           if (!this.wide && !permitted.has(project.id)) continue;
-          const tail =
-            st.size > 65536
-              ? this.sdk.parseSessionEntries(
-                  await slice(file, Math.max(0, st.size - 32768), Math.min(st.size, 32768)),
-                )
-              : [];
-          let first = '',
-            name = '';
-          for (const e of [...entries, ...tail]) {
-            if (e.type === 'session_info' && typeof e.name === 'string') name = e.name;
-            if (!first && e.type === 'message' && e.message?.role === 'user')
-              first = lineOf(e.message)?.text ?? '';
-          }
           const id = 'pi-' + key(path);
           records.set(id, {
             id,
             file: path,
             nativeId: h.id,
             project: project.id,
-            updated: st.mtimeMs,
+            updated,
             busy: false,
             title: sessionTitle(
               name,
@@ -135,6 +150,45 @@ export class PiLibrary {
         }
       }
     }
+    const deskRows: ProjectRow[] = [];
+    for (const p of projects.values()) {
+      const dir = deskSessionDir(p.path, this.agentDir, this.profile);
+      if (norm(await realpath(dir).catch(() => '')) !== norm(dir)) continue;
+      for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+        if (!entry.isFile() || !entry.name.endsWith('.jsonl')) continue;
+        const file = await open(join(dir, entry.name), 'r').catch(() => null);
+        if (!file) continue;
+        try {
+          const m = await this.summary(file);
+          if (m && key(m.h.cwd) === p.id)
+            deskRows.push({
+              id: m.h.id,
+              project: p.id,
+              title: sessionTitle(m.name, m.first),
+              updated: m.updated,
+              busy: false,
+            });
+        } catch {
+          /* Moved or incomplete session. */
+        } finally {
+          await file.close();
+        }
+      }
+    }
+    await labelCheckouts([...projects.values()]);
+    const latest = new Map<string, number>();
+    for (const row of [...records.values(), ...deskRows]) {
+      const g = projects.get(row.project)?.group ?? row.project;
+      latest.set(g, Math.max(latest.get(g) ?? 0, row.updated));
+    }
+    const keys = [...new Set([...projects.values()].map((p) => p.group ?? p.id))].sort(
+      (a, b) => (latest.get(b) ?? 0) - (latest.get(a) ?? 0) || a.localeCompare(b),
+    );
+    const old = new Set(this.groupOrder),
+      keep = new Set(keys);
+    this.groupOrder = [...keys.filter((k) => !old.has(k)), ...this.groupOrder.filter((k) => keep.has(k))];
+    this.registered = saved;
+    this.deskRows = deskRows;
     this.projects = projects;
     this.records = records;
     this.checked = Date.now();
@@ -148,14 +202,29 @@ export class PiLibrary {
       home: this.home.id,
       wide: this.wide,
       projects: [...this.projects.values()],
+      deskSessions: this.deskRows,
+      layout: await this.layout(),
       sessions: [...this.records.values()]
         .map(({ file: _file, ...summary }) => summary)
         .sort((a, b) => b.updated - a.updated),
     };
   }
+  private async layout() {
+    const v = await this.viewFile.view(this.groupOrder);
+    return { ...v, order: [...new Set([...v.order, ...this.groupOrder])] };
+  }
+  async arrange(d: Record<string, unknown>) {
+    await this.index();
+    await this.viewFile.update(d, this.groupOrder);
+    return this.layout();
+  }
+  settled() {
+    return this.viewFile.settled();
+  }
   async addFolder(rel: string) {
     const p = projectOf(await folder(this.home.path, rel));
-    this.registered.set(p.id, p);
+    if (p.id !== this.home.id)
+      await this.viewFile.addFolder(relative(this.home.path, p.path).split(sep).join('/'));
     await this.scanJob;
     await this.index(true);
     return p;

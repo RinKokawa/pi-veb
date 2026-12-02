@@ -29,7 +29,7 @@ test(
         await route.continue();
       });
       await page.goto(desk.url);
-      await page.getByRole('button', { name: /新建会话/ }).click();
+      await page.getByRole('button', { name: '新建会话', exact: true }).click();
       try {
         assert.equal(await page.getByRole('textbox', { name: '消息' }).isEditable(), false);
       } finally {
@@ -70,7 +70,7 @@ test(
       await other.getByText('Hello from local Pi.', { exact: true }).waitFor();
       assert.equal(await other.title(), '短标题');
       assert.equal(new URL(other.url()).hash, '');
-      await page.getByRole('button', { name: /新建会话/ }).click();
+      await page.getByRole('button', { name: '新建会话', exact: true }).click();
       await page.getByRole('heading', { name: '新会话', exact: true }).waitFor();
       assert.notEqual(new URL(page.url()).search, new URL(other.url()).search);
       await page.keyboard.press('Control+k');

@@ -42,7 +42,9 @@ npm start -- --cwd "/path/to/your/project"
 
 ## 使用体验
 
-- 桌面使用紧凑工作台：左侧 260 px 侧栏上半区切换会话、下半区浏览文件；36 px 顶栏展开完整历史、生成标题、Agents、系统提示、工具定义和调试。`Ctrl/⌘ + K` 搜索会话。
+- 桌面使用紧凑工作台：左侧 260 px 侧栏上半区切换会话、下半区浏览文件；36 px 顶栏展开完整历史、生成标题、Agents、系统提示、工具定义和调试。侧栏直接列出所有已授权项目：展开项目不会切换聊天，点会话才切换。`Ctrl/⌘ + K` 按项目名、路径或会话标题跨项目搜索，时钟键切换跨项目日期视图。
+- 项目旁 `+` 在该工作目录打开空白输入页，不立即创建记录。`⋯` 可置顶、改显示名、调整顺序、在文件区或新标签打开。置顶、显示名和排序保存在 Desk 的配置中；不会改目录名或会话标题。
+- 文件区路径按钮和空白输入框上方共用可搜索的项目选择器。主仓与 linked worktree 的根目录**均已授权**时会归到同一组，点会话仍回到它自己的 checkout。只切换已有 checkout，不创建或删除 worktree。
 - 空白会话的输入框居中，开始对话后固定到底部；用户消息靠右，Pi 回复使用 Markdown。从左下角「设置」调整主题、字体、宽度、发送键、引用和消息显示。手机用会话/文件标签及分级设置页。
 - 流式对话、停止生成、标题搜索和排序、完整历史定位、同会话历史分支切换、提示回填草稿、消息复制、独立分叉及 Markdown 导出。切换会话或关闭标签不会停止后台生成。
 - 左侧文件树支持搜索和连续选取文件，右侧标签支持源码/换行、Markdown、CSV/TSV、位图、PDF 翻页、DOCX 正文和 Git 差异。文本限 192 KiB，下载与二进制预览限 16 MiB。文件浏览不跟随链接，排除隐藏文件、依赖目录和常见密钥文件。只有显式 `--coding` 才可新建目录/上传文件，不覆盖同名文件。
@@ -67,7 +69,7 @@ npm test                        # 构建、真实 SDK + 本机模拟模型、CLI
 npx playwright install chromium
 npm run test:browser            # Vue 端到端；可选 DESK_BROWSER_CHANNEL=msedge 或 chrome
 npm run test:package            # 打包 -> 临时本地 registry -> pi install npm:... -> RPC 调用 /vue-desk
-npm pack                        # 生成 pi-vue-desk-0.5.0.tgz
+npm pack                        # 生成 pi-vue-desk-0.6.0.tgz
 ```
 
 `web/` 是 Vue 界面，`src/` 是 Node 服务、SDK 适配、CLI 和扩展入口，`test/` 是测试。`dist/` 有意提交：Pi 从 Git 安装时不会安装前端构建工具，检出即可使用。发布包只包含运行产物、说明、许可证和变更记录。扩展使用 Pi 宿主提供的 SDK；单独通过 npm 安装 CLI 时则使用 peer dependency。测试配置与真实 Pi 配置隔离，不使用付费模型。

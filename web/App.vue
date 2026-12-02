@@ -4,6 +4,7 @@ import {
   PanelLeft,
   PanelRight,
   History,
+  GitBranch,
   WandSparkles,
   FileText,
   Wrench,
@@ -31,6 +32,8 @@ import SettingsWindow from './SettingsWindow.vue';
 import ControlPicker from './ControlPicker.vue';
 import InspectorPanel from './InspectorPanel.vue';
 import ProjectBrowser from './ProjectBrowser.vue';
+import ProjectPicker from './ProjectPicker.vue';
+import { projectGroups } from './project-model';
 import { usePreferences } from './preferences';
 import { downloadBlob } from './file-format';
 import { api, openTab } from './api';
@@ -41,6 +44,9 @@ const {
   library,
   project,
   currentProject,
+  allRows,
+  arrange,
+  moving,
   rows,
   id,
   session,
@@ -62,8 +68,17 @@ const {
   refreshLibrary,
 } = useDesk();
 const prefs = usePreferences();
+const groups = computed(() => projectGroups(library.value, allRows.value));
+const activeGroup = computed(() =>
+  groups.value.find((g) => g.members.some((p) => p.id === currentProject.value)),
+);
+const checkout = computed(
+  () => activeGroup.value?.members.find((p) => p.id === currentProject.value)?.checkout,
+);
 const root = computed(() => catalog.value?.workspace ?? ''),
-  rootName = computed(() => root.value.split(/[\\/]/).filter(Boolean).at(-1) || '当前项目');
+  rootName = computed(
+    () => activeGroup.value?.label || root.value.split(/[\\/]/).filter(Boolean).at(-1) || '当前项目',
+  );
 const compactLayout = matchMedia('(max-width: 860px)'),
   side = ref(!compactLayout.matches),
   sidebar = ref<InstanceType<typeof Sidebar>>(),
@@ -121,12 +136,20 @@ async function newSession() {
     if (compactLayout.matches) side.value = false;
   }
 }
-watch(project, () => {
-  tabs.value = [];
-  filePath.value = '';
-  fileOpen.value = false;
-  diffReq.value = null;
-});
+// Remember only tab names/selection for this page, never file contents across workspaces.
+const fileMemory = new Map<string, { tabs: string[]; file: string; open: boolean }>();
+watch(
+  project,
+  (p, prev) => {
+    fileMemory.set(prev, { tabs: tabs.value.slice(), file: filePath.value, open: fileOpen.value });
+    const v = fileMemory.get(p);
+    tabs.value = v?.tabs.slice() ?? [];
+    filePath.value = v?.file ?? '';
+    fileOpen.value = v?.open ?? false;
+    diffReq.value = null;
+  },
+  { flush: 'sync' },
+);
 // One discriminant for all open surfaces: header drawers, anchored pickers, settings and sheets never stack.
 const panel = ref(''),
   anchor = shallowRef<HTMLElement | null>(null),
@@ -136,10 +159,11 @@ const panel = ref(''),
   gitRows = ref<{ path: string; status: string }[]>([]),
   target = ref<{ item: HistoryItem; leaf: string | null } | null>(null);
 let serial = 0;
+let composerPicker = false;
 const inspectors = ['history', 'system', 'tools', 'agents', 'debug', 'info'];
 const titles: Record<string, string> = {
   changes: 'Git 变更',
-  projects: '打开项目',
+  folders: '打开项目',
   rename: '会话标题',
   compact: '压缩上下文',
   actions: '会话操作',
@@ -172,6 +196,8 @@ async function ensureSession() {
   return key;
 }
 async function show(which: string, el?: HTMLElement) {
+  if (which === 'projects' || which === 'checkouts')
+    composerPicker = !id.value && !!el?.closest('.project-context');
   if (['models', 'thinking', 'preset'].includes(which)) which = 'pick:' + which;
   if (which === panel.value && (inspectors.includes(which) || which.startsWith('pick:'))) {
     closePanel();
@@ -212,14 +238,44 @@ async function show(which: string, el?: HTMLElement) {
     }
   } else if (which === 'projects') void refreshLibrary();
 }
-async function actionsFor(key: string) {
-  choose(key);
-  await show('actions');
+async function chooseRow(p: string, key: string, actions = false) {
+  closePanel();
+  if (!(await switchProject(p, key))) return;
+  if (compactLayout.matches) side.value = false;
+  if (actions) await show('actions');
+}
+async function projectStart(p: string) {
+  await chooseRow(p, '');
+  if (currentProject.value === p && !id.value && !compactLayout.matches)
+    nextTick(() => composer.value?.focus());
+}
+async function projectFiles(p: string) {
+  closePanel();
+  if (await switchProject(p)) {
+    side.value = true;
+    nextTick(() => sidebar.value?.revealFiles());
+  }
 }
 async function projectSelected(key: string, added = false) {
+  const carry = composerPicker && !id.value,
+    old = draftKey.value;
   closePanel();
-  if (added) await refreshLibrary();
-  await switchProject(key);
+  const n = serial;
+  if (added) {
+    await refreshLibrary();
+    if (n !== serial || draftKey.value !== old) return;
+  }
+  const prev = draft.value;
+  if (!(await switchProject(key, carry ? '' : undefined))) return;
+  if (carry && old !== draftKey.value && (prev || composer.value?.hasAttachments(old))) {
+    if (!draft.value && !composer.value?.hasAttachments(draftKey.value)) {
+      draft.value = prev;
+      composer.value?.moveAttachments(old, draftKey.value);
+      try {
+        if (sessionStorage.getItem(old) === prev) sessionStorage.removeItem(old);
+      } catch {}
+    } else notice.value = '目标项目已有草稿，两个项目的草稿都已保留。';
+  }
   if (compactLayout.matches) side.value = false;
 }
 const changing = ref(false);
@@ -473,19 +529,24 @@ onUnmounted(() => {
     <button v-if="side" class="scrim" aria-label="收起导航" @click="side = false"></button
     ><Sidebar
       v-if="side"
-      :key="project"
       ref="sidebar"
       :root="root"
-      :rows="rows"
+      :groups="groups"
+      :names="library?.layout.names ?? {}"
+      :current="currentProject"
+      :home="library?.home ?? ''"
       :id="id"
       :file="filePath"
-      :creating="creating"
+      :creating="creating || moving"
       :tabbed="prefs.filesTab"
       :writable="catalog?.mode === 'coding'"
       @panel="show"
       @file="showFile"
-      @select="choose"
-      @actions="actionsFor"
+      @select="chooseRow"
+      @actions="(p, s) => chooseRow(p, s, true)"
+      @arrange="arrange"
+      @start="projectStart"
+      @files="projectFiles"
       @create="newSession"
       @close="side = false"
     />
@@ -606,8 +667,24 @@ onUnmounted(() => {
                 <b>Pi Vue Desk</b><small>web v{{ deskVersion }} · Pi SDK</small>
               </div>
             </div>
-            <button class="workspace-chip" :title="root" @click="show('projects')">
-              <Folder />{{ rootName }}<ChevronDown /></button
+            <div class="project-context">
+              <button
+                class="workspace-chip"
+                :title="root"
+                @click="show('projects', $event.currentTarget as HTMLElement)"
+              >
+                <Folder /><span class="ell">{{ rootName }}</span
+                ><ChevronDown /></button
+              ><button
+                v-if="checkout"
+                class="workspace-chip"
+                aria-label="选择 worktree"
+                :title="checkout"
+                @click="show('checkouts', $event.currentTarget as HTMLElement)"
+              >
+                <GitBranch /><span class="ell">{{ checkout }}</span
+                ><ChevronDown />
+              </button></div
           ></template>
           <p v-if="session?.error" class="status" role="alert">{{ session.error }}</p>
           <div v-if="native" class="native-bar">
@@ -646,11 +723,12 @@ onUnmounted(() => {
               !catalog ||
               !!connection ||
               sending ||
+              moving ||
               creating ||
               changing ||
               (native && (!session?.revision || !!session.readOnlyReason))
             "
-            :scope-pending="creating"
+            :scope-pending="creating || moving"
             :modifier="prefs.modifier"
             :submit="send"
             @panel="show"
@@ -663,6 +741,7 @@ onUnmounted(() => {
       </section>
     </main>
     <FilePane
+      :key="project"
       v-if="fileOpen || tabs.length"
       v-show="fileOpen"
       :visible="fileOpen"
@@ -702,12 +781,23 @@ onUnmounted(() => {
       @choose="configure"
       @close="closePanel"
     />
+    <ProjectPicker
+      v-if="panel === 'projects' || panel === 'checkouts'"
+      :key="panel"
+      :groups="groups"
+      :current="currentProject"
+      :home="library?.home ?? ''"
+      :checkouts="panel === 'checkouts'"
+      :anchor="anchor"
+      @close="closePanel"
+      @choose="projectSelected"
+      @browse="show('folders')"
+    />
     <Sheet v-if="titles[panel]" :key="panel" :title="titles[panel]" @close="closePanel"
       ><p v-if="panelError" class="status" role="alert">{{ panelError }}</p>
       <ProjectBrowser
-        v-if="panel === 'projects'"
+        v-if="panel === 'folders'"
         :library="library"
-        :current="currentProject"
         @select="projectSelected"
         @added="projectSelected($event, true)"
       />

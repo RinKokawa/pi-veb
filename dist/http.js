@@ -123,8 +123,9 @@ export async function startDesk(options) {
         await drain(server);
         throw err;
     });
-    const library = new PiLibrary(sdk, primary.cwd, agentDir, options.piProjects === true);
+    const library = new PiLibrary(sdk, primary.cwd, agentDir, options.piProjects === true, options.profile);
     const stores = new Map([[library.home.id, Promise.resolve(primary)]]);
+    const readyStores = new Map([[library.home.id, primary]]);
     const handoffs = new Map();
     let stopping = false;
     const token = randomBytes(32).toString('base64url');
@@ -164,7 +165,21 @@ export async function startDesk(options) {
             const index = await library.index(url.searchParams.get('refresh') === '1');
             for (const row of index.sessions)
                 row.busy = handoffs.get(row.id)?.busy ?? false;
+            const known = new Set(index.projects.map((p) => p.id));
+            const active = [...readyStores]
+                .filter(([id]) => known.has(id))
+                .map(([project, s]) => ({ project, rows: s.catalog().sessions }));
+            const replaced = new Set(active.map((x) => x.project));
+            index.deskSessions = [
+                ...index.deskSessions.filter((r) => !replaced.has(r.project)),
+                ...active.flatMap(({ project, rows }) => rows.map((r) => ({ ...r, project }))),
+            ];
             return json(res, 200, index);
+        }
+        if (path === '/api/projects/layout' && req.method === 'PATCH') {
+            if (stopping)
+                throw new Fault(503, 'Desk 正在关闭。');
+            return json(res, 200, await library.arrange(await body(req)));
         }
         if (path === '/api/projects' && req.method === 'POST') {
             const data = await body(req);
@@ -201,6 +216,8 @@ export async function startDesk(options) {
                     node: process.version,
                     platform: process.platform,
                     projects: stores.size,
+                    openProjects: [...readyStores.keys()],
+                    busy: [...readyStores.values()].reduce((n, s) => n + s.catalog().sessions.filter((r) => r.busy).length, 0) + [...handoffs.values()].filter((h) => h.busy).length,
                     mode,
                 });
             const cfg = /^\/api\/config\/(skills|agents|plugins|mcp)(?:\/([a-f0-9]{24}))?$/.exec(path);
@@ -226,7 +243,12 @@ export async function startDesk(options) {
             throw new Fault(503, 'Desk 正在关闭。');
         let opening = stores.get(project.id);
         if (!opening) {
-            opening = DeskStore.start(sdk, project.path, mode, agentDir, options.profile).catch((err) => {
+            opening = DeskStore.start(sdk, project.path, mode, agentDir, options.profile)
+                .then((s) => {
+                readyStores.set(project.id, s);
+                return s;
+            })
+                .catch((err) => {
                 stores.delete(project.id);
                 throw new Fault(409, errorText(err));
             });
@@ -362,6 +384,7 @@ export async function startDesk(options) {
         await Promise.all([
             drain(server),
             (async () => {
+                await library.settled();
                 await Promise.allSettled(Array.from(handoffs.values(), (h) => h.stop()));
                 await Promise.allSettled(Array.from(stores.values(), async (s) => (await s).close()));
             })(),

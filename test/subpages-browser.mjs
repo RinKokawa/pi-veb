@@ -237,6 +237,7 @@ test(
     assert.equal((await dl).suggestedFilename(), 'list.csv');
     await button(pane, '关闭文件面板').click();
     await button(nav, '打开其他项目…').click();
+    await button(page.getByRole('dialog', { name: '选择项目' }), '自定义路径…').click();
     const folders = page.getByRole('dialog', { name: '打开项目' });
     await button(folders, 'nested').click();
     await folders.getByText('没有可浏览的子目录').waitFor();
