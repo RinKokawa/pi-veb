@@ -298,7 +298,17 @@ export async function startDesk(options: {
     const store = await opening;
     if (store.mode !== mode) throw new Fault(409, '项目权限已变化，请重新打开。');
     if (path === '/api/models' && req.method === 'GET')
-      return json(res, 200, await store.modelList(url.searchParams.get('refresh') === '1'));
+      return json(res, 200, await store.models.list(url.searchParams.get('refresh') === '1'));
+    if (path === '/api/models/preferences' && req.method === 'PATCH') {
+      const data = await body(req, 512 * 1024);
+      if (stopping) throw new Fault(503, 'Desk 正在关闭。');
+      if ((await modeFor(store.cwd)) !== store.mode) throw new Fault(409, '项目权限已变化，请重新打开。');
+      return json(res, 200, await store.models.save(data));
+    }
+    if (path === '/api/models/quota' && req.method === 'POST') {
+      const data = await body(req);
+      return json(res, 200, await store.models.quota(data.provider));
+    }
     if (path === '/api/skills' && req.method === 'GET')
       return json(
         res,

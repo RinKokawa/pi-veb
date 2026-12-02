@@ -51,6 +51,8 @@ async function registryForTarballs(base) {
 
 test('packed npm install -> Pi discovers /veb and its compatibility alias -> command serves Vue and starts an SDK session', { timeout: 120000 }, async t => {
   const f = await fixture(t), registry = await registryForTarballs(f.base);
+  const settings = join(f.agentDir,'settings.json');
+  await writeFile(settings,JSON.stringify({...JSON.parse(await readFile(settings,'utf8')),enabledModels:['desk-fixture/*']}));
   const npmrc = join(f.base, 'empty.npmrc'); await writeFile(npmrc, '');
   const env = { ...process.env, PI_VUE_DESK_PORT: '0', npm_config_registry: registry.url, npm_config_userconfig: npmrc, npm_config_cache: join(f.base, 'npm-cache'), NO_PROXY: '127.0.0.1,localhost' };
   // A disposable CI runner also verifies the real extension's zero-configuration URL.
@@ -79,6 +81,8 @@ test('packed npm install -> Pi discovers /veb and its compatibility alias -> com
     if (process.env.DESK_VERIFY_DEFAULT_PORT === '1') assert.equal(new URL(url).port, '35844');
     assert.match(await (await fetch(new URL(url).origin)).text(), /<title>Pi Veb<\/title>/);
     const api = client({ url });
+    const catalog = await ok(await api('models'));
+    assert.equal(catalog.models.find(m=>m.key==='desk-fixture/desk-test')?.enabled,true,'the installed extension resolves model scopes through the host SDK');
     const s = await ok(await api('sessions', 'POST', {}), 201);
     assert.equal((await ok(await api(`sessions/${s.id}`))).model, 'desk-fixture/desk-test');
     // The managed extension must also resume a native file using the host SDK (no physical peer).

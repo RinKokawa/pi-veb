@@ -51,10 +51,13 @@ test(
     await dialog.getByRole('radio', { name: '浅色', exact: true }).click();
     await page.screenshot({ path: 'test-results/ui/settings-general.png' });
     await button(dialog, '模型').click();
+    await dialog.getByRole('heading', { name: '可用模型' }).waitFor();
+    await page.screenshot({ path: 'test-results/ui/settings-models.png' });
+    await button(dialog, '筛选模型').click();
     await dialog.getByRole('textbox', { name: '筛选模型' }).fill('desk-fixture');
+    await dialog.locator('.provider-model[title="desk-fixture/desk-test"]').click();
     await dialog.getByText('desk-fixture/desk-test', { exact: true }).waitFor();
     assert.equal(new URL(page.url()).searchParams.get('session'), null);
-    await page.screenshot({ path: 'test-results/ui/settings-models.png' });
     await button(dialog, '技能').click();
     await dialog.getByRole('heading', { name: 'Checklist' }).waitFor();
     await button(dialog, '将摘录插入草稿').click();
@@ -141,8 +144,9 @@ test(
     await button(page, '显示侧边栏').click();
     await button(nav, '模型').click();
     const d = page.getByRole('dialog', { name: '设置' });
+    await button(d, '筛选模型').click();
     await d.getByRole('textbox', { name: '筛选模型' }).fill('desk-test');
-    await d.locator('.config-list button').first().click();
+    await d.locator('.provider-model[title="desk-fixture/desk-test"]').click();
     await button(d, '在会话中使用').click();
     await d.waitFor({ state: 'hidden' });
     await page.waitForFunction(

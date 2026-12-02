@@ -51,6 +51,35 @@ async function bounded(path, limit) {
     }
 }
 const object = (v) => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+// Names with actual models in models.json are custom provider groups; overrides alone aren't.
+// Never return credentials, request headers, endpoints or the parsed config itself.
+export async function customModelGroups(agentDir) {
+    try {
+        const data = object(JSON.parse(await bounded(join(agentDir, 'models.json'), 2 * 1024 * 1024)));
+        return new Set(Object.entries(object(data.providers))
+            .filter(([, v]) => {
+            const models = object(v).models;
+            return Array.isArray(models) && models.length > 0;
+        })
+            .map(([id]) => id));
+    }
+    catch {
+        return new Set();
+    }
+}
+// Reading one declarative filter is not a grant to load any other project setting or resource.
+export async function projectModelPatterns(cwd) {
+    try {
+        const { enabledModels } = object(JSON.parse(await bounded(join(cwd, '.pi', 'settings.json'), 512 * 1024)));
+        if (Array.isArray(enabledModels) &&
+            enabledModels.length <= 2048 &&
+            enabledModels.every((p) => typeof p === 'string' && p.length <= 1024))
+            return enabledModels;
+    }
+    catch {
+        /* Absent, linked or malformed project file: use Pi's normal untrusted settings. */
+    }
+}
 function markdownDoc(text) {
     const m = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
     const field = (key) => m?.[1]

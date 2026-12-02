@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.0 — Provider-first Models settings
+
+- Group the Models page by provider. Inspect the actual enabled/available counts, reload the local catalog, and stage per-model or bulk switches and token windows before saving. The composer and new Desk sessions use the saved scope; reselect a model to apply its new context budget to an open session.
+- Start from Pi’s resolved `enabledModels` patterns. Save only project/profile overrides, not Pi defaults, credentials or transcripts. Refuse stale saves, invalid windows and disabling the last model.
+- Show provider connection status without exposing credentials. MiniMax and MiniMax CN can check account quota on explicit refresh, only at their official endpoints; never inferred from chat usage. Preserve mobile drill-down, provider search, per-session selection and all four UI languages.
+
 ## 0.9.0 — Workbench languages
 
 - The web interface and READMEs now support English, Simplified Chinese, Japanese, and Korean. Settings → General switches the interface in place. The preference is local to the browser and does not rewrite sessions or send content to a translation service.

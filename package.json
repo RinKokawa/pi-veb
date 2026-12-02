@@ -1,6 +1,6 @@
 {
   "name": "pi-veb",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "A local web workbench for Pi coding sessions, built with Vue. Includes a CLI and Pi extension.",
   "type": "module",
   "license": "MIT",
@@ -45,7 +45,7 @@
     "build": "tsc -p tsconfig.node.json && vite build",
     "start": "node dist/cli.js",
     "test": "npm run build && node --test test/*.test.mjs",
-    "test:browser": "node --test test/browser.mjs test/subpages-browser.mjs test/handoff-browser.mjs test/projects-browser.mjs test/display-browser.mjs test/presets-browser.mjs test/project-tools-browser.mjs test/i18n-browser.mjs",
+    "test:browser": "node --test test/browser.mjs test/subpages-browser.mjs test/handoff-browser.mjs test/projects-browser.mjs test/display-browser.mjs test/presets-browser.mjs test/project-tools-browser.mjs test/i18n-browser.mjs test/model-page-browser.mjs",
     "test:package": "node --test test/package.mjs",
     "prepack": "npm run typecheck && npm run build"
   },

@@ -62,6 +62,8 @@ export interface Detail extends Summary {
   truncated?: boolean;
   fragment?: boolean;
   meter?: Meter;
+  /** Window on the live SDK selection, not a pending settings edit. */
+  contextWindow?: number;
   model: string | null;
   thinking: string;
   preset?: ToolPreset;
@@ -123,9 +125,41 @@ export interface ModelCard {
   reasoning: boolean;
   images: boolean;
 }
+export interface ListedModel extends ModelCard {
+  id: string;
+  enabled: boolean;
+  contextOverride: number | null;
+}
+export interface ModelProvider {
+  id: string;
+  name: string;
+  custom: boolean;
+  configured: boolean;
+  auth: 'oauth' | 'key' | 'local';
+  quota: boolean;
+}
 export interface ModelList {
-  models: ModelCard[];
+  models: ListedModel[];
+  providers: ModelProvider[];
   defaultKey: string | null;
+  settingsPath: string;
+  localEdits: boolean;
+  revision: string;
+}
+export interface ModelEdit {
+  key: string;
+  enabled?: boolean;
+  contextOverride?: number | null;
+}
+export type QuotaRow = { group: string; period: 'rolling' | 'weekly' | 'balance'; reset?: number } & (
+  | { unit: 'percent'; remaining: number }
+  | { unit: 'money'; remaining: number; currency: 'CNY' | 'USD' }
+  | { unit: 'count'; count: number; total: number }
+  | { unit: 'unlimited' }
+);
+export interface QuotaReport {
+  at: number;
+  rows: QuotaRow[];
 }
 export interface ResourceItem {
   id: string;

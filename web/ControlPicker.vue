@@ -26,7 +26,7 @@ const label = computed(() =>
 const groups = computed(() => {
   const m = new Map<string, typeof opts.value>();
   for (const r of opts.value) {
-    if (!(r.id + ' ' + r.name).toLowerCase().includes(filter.value.toLowerCase())) continue;
+    if (![r.id, r.name, r.group].join(' ').toLowerCase().includes(filter.value.toLowerCase())) continue;
     const g = m.get(r.group) ?? [];
     g.push(r);
     m.set(r.group, g);
@@ -70,7 +70,11 @@ watch(
     try {
       if (k === 'models') {
         const d = await api<ModelList>('models');
-        if (live) opts.value = d.models.map((m) => ({ id: m.key, name: m.label, group: m.provider }));
+        const names = new Map(d.providers.map((p) => [p.id, p.name]));
+        if (live)
+          opts.value = d.models
+            .filter((m) => m.enabled)
+            .map((m) => ({ id: m.key, name: m.label, group: names.get(m.provider) || m.provider }));
       } else if (k === 'thinking') {
         const c = await api<Controls>(`sessions/${id}/controls`);
         if (live)

@@ -6,7 +6,7 @@ import { Conversation, sessionTitle } from './conversation.js';
 import { entryLine } from './transcript.js';
 import { Fault } from './fault.js';
 import { toolPolicy } from './tool-presets.js';
-import { modelCard } from './inventory.js';
+import { WorkspaceModels } from './model-settings.js';
 // A Desk run must not recursively load the host's Desk extension, execute project
 // packages, or expose terminal-only UI hooks. Model discovery/auth still belong to Pi.
 function deskResources(sdk) {
@@ -40,6 +40,7 @@ export class DeskStore {
     agentDir;
     dir;
     unlock;
+    models;
     records = new Map();
     shutdown;
     constructor(sdk, cwd, mode, policy, agentDir, dir, unlock) {
@@ -50,6 +51,7 @@ export class DeskStore {
         this.agentDir = agentDir;
         this.dir = dir;
         this.unlock = unlock;
+        this.models = new WorkspaceModels(sdk, cwd, agentDir, dir);
     }
     static async start(sdk, workspace, mode, agentDir = sdk.getAgentDir(), profile = 'default') {
         const cwd = await realpath(workspace);
@@ -166,28 +168,6 @@ export class DeskStore {
         manager.createBranchedSession(e.id);
         return this.saveCopy(manager, title, id);
     }
-    catalogueCache;
-    modelList(refresh = false) {
-        if (!refresh && this.catalogueCache && this.catalogueCache.until > Date.now())
-            return this.catalogueCache.job;
-        const job = this.sdk.ModelRuntime.create({
-            authPath: join(this.agentDir, 'auth.json'),
-            modelsPath: join(this.agentDir, 'models.json'),
-            modelsStorePath: join(this.agentDir, 'models-store.json'),
-            allowModelNetwork: false,
-        }).then(async (runtime) => {
-            const settings = this.sdk.SettingsManager.create(this.cwd, this.agentDir, { projectTrusted: false });
-            const models = (await runtime.getAvailable()).map(modelCard);
-            const k = `${settings.getDefaultProvider()}/${settings.getDefaultModel()}`;
-            return { models, defaultKey: models.some((m) => m.key === k) ? k : null };
-        });
-        this.catalogueCache = { until: Date.now() + 30000, job };
-        job.catch(() => {
-            if (this.catalogueCache?.job === job)
-                this.catalogueCache = undefined;
-        });
-        return job;
-    }
     async open(id) {
         this.requireOpen();
         const r = this.records.get(id);
@@ -213,7 +193,23 @@ export class DeskStore {
     }
     async runtime(sessionManager, updated, browserId) {
         this.requireOpen();
+        const rt = await this.models.runtime();
+        // Preserve an existing branch even if its model is no longer in the picker. For an
+        // empty Desk session, apply the effective enabledModels scope before the SDK starts.
+        const branch = sessionManager.getBranch();
+        const last = branch.findLast((e) => e.type === 'model_change');
+        const initial = !browserId && !branch.some((e) => e.type === 'message' || e.type === 'model_change')
+            ? await this.models.starting(rt)
+            : undefined;
+        const picked = initial
+            ? rt.getModel(initial.provider, initial.id)
+            : !branch.some((e) => e.type === 'message') && last?.type === 'model_change'
+                ? rt.getModel(last.provider, last.modelId)
+                : undefined;
         const { session } = await this.sdk.createAgentSession({
+            modelRuntime: rt,
+            model: picked,
+            thinkingLevel: initial?.thinking,
             cwd: this.cwd,
             agentDir: this.agentDir,
             sessionManager,
@@ -221,7 +217,17 @@ export class DeskStore {
             settingsManager: this.sdk.SettingsManager.create(this.cwd, this.agentDir, { projectTrusted: false }),
             tools: [...this.policy.allowed],
         });
-        return new Conversation(session, updated, this.policy, browserId);
+        try {
+            const m = session.model, window = m && (await this.models.override(`${m.provider}/${m.id}`));
+            // Bind Desk metadata only; do not append a model_change when restoring or inspecting a record.
+            if (m && window)
+                session.agent.state.model = { ...m, contextWindow: window };
+            return new Conversation(session, updated, this.policy, browserId, this.models);
+        }
+        catch (e) {
+            session.dispose();
+            throw e;
+        }
     }
     close() {
         return (this.shutdown ??= this.dispose());
@@ -234,6 +240,7 @@ export class DeskStore {
             }));
         }
         finally {
+            await this.models.settled();
             await this.unlock();
         }
     }

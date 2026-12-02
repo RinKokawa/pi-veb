@@ -2,6 +2,7 @@ import type { AgentSession, AgentSessionEvent } from '@earendil-works/pi-coding-
 import type { ChatLine, Controls, Detail, ImageInput, Info, Summary, Update } from './protocol.js';
 import { errorText, Fault } from './fault.js';
 import { modelCard } from './inventory.js';
+import type { WorkspaceModels } from './model-settings.js';
 import type { HistoryTree, ToolField, ToolPreset } from './protocol.js';
 import { resolvePreset, type ToolPolicy } from './tool-presets.js';
 
@@ -31,6 +32,7 @@ export class Conversation {
     private updated: number,
     private policy: ToolPolicy,
     private browserId = agent.sessionId,
+    private modelSettings?: WorkspaceModels,
   ) {
     this.applyPreset('configured');
     this.loadBranch();
@@ -170,6 +172,7 @@ export class Conversation {
       ...this.summary(),
       preset: this.preset,
       model: model ? `${model.provider}/${model.id}` : null,
+      contextWindow: model?.contextWindow,
       thinking: this.agent.thinkingLevel ?? 'off',
       messages: this.lines.slice(),
       partial: this.partial,
@@ -247,9 +250,13 @@ export class Conversation {
     });
   }
   async controls(): Promise<Controls> {
-    const models = await this.agent.modelRuntime.getAvailable();
+    const models = this.modelSettings
+      ? (await this.modelSettings.list()).models
+          .filter((m) => m.enabled)
+          .map((m) => ({ ...m, context: m.contextOverride ?? m.context }))
+      : (await this.agent.modelRuntime.getAvailable()).map(modelCard);
     return {
-      models: models.map(modelCard),
+      models,
       model: this.agent.model ? `${this.agent.model.provider}/${this.agent.model.id}` : null,
       thinking: this.agent.thinkingLevel,
       levels: this.agent.getAvailableThinkingLevels(),
@@ -277,11 +284,20 @@ export class Conversation {
     this.changing = true;
     try {
       if (kind === 'model') {
+        const binding = await this.modelSettings?.binding(value);
+        if (binding)
+          await this.agent.modelRuntime.refresh({ providers: [binding.provider], allowNetwork: false });
         const model = (await this.agent.modelRuntime.getAvailable()).find(
           (m) => `${m.provider}/${m.id}` === value,
         );
         if (!model) throw new Fault(400, '不是可用模型。');
-        await this.agent.setModel(model, { persist: false });
+        const next = binding?.contextOverride ? { ...model, contextWindow: binding.contextOverride } : model;
+        if (this.agent.model?.provider === model.provider && this.agent.model.id === model.id) {
+          // A same-ID rebind updates the budget in place. Don't append a redundant model_change
+          // or reset a session's explicitly selected thinking level to the Pi default.
+          this.agent.agent.state.model = next;
+          this.agent.setThinkingLevel(this.agent.thinkingLevel, { persist: false });
+        } else await this.agent.setModel(next, { persist: false });
       } else if (kind === 'thinking') {
         const level = this.agent.getAvailableThinkingLevels().find((l) => l === value);
         if (!level) throw new Fault(400, '当前模型不支持该推理级别。');

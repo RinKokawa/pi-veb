@@ -17,17 +17,24 @@ import {
 import { api } from './api';
 import { locales, locale, selectLocale, uiMessage } from './i18n';
 import MarkdownBody from './MarkdownBody.vue';
+import ModelsPage from './ModelsPage.vue';
 import { defaults, themes, type Preferences } from './preferences';
-import type { ModelCard, ModelList, ResourceKind, ResourceItem, ResourceList } from '../src/protocol';
+import type { ModelList, ResourceKind, ResourceItem, ResourceList } from '../src/protocol';
 const props = defineProps<{
   start: string;
   prefs: Preferences;
   root: string;
+  scope: string;
   model: string | null;
   readOnly: boolean;
   busy: boolean;
 }>();
-const emit = defineEmits<{ close: []; model: [key: string]; insert: [text: string] }>();
+const emit = defineEmits<{
+  close: [];
+  model: [key: string];
+  insert: [text: string];
+  catalog: [value: ModelList];
+}>();
 const sections = [
   {
     id: 'general',
@@ -76,10 +83,10 @@ const tab = ref<Tab>(sections.find((t) => t.id === props.start)?.id ?? 'general'
   sel = ref(''),
   q = ref(''),
   rev = ref(0);
-const models = ref<ModelCard[]>([]),
-  resources = ref<ResourceItem[]>([]),
+const modelPage = ref<InstanceType<typeof ModelsPage>>(),
+  modelHeading = ref('');
+const resources = ref<ResourceItem[]>([]),
   warnings = ref<string[]>([]),
-  defaultKey = ref<string | null>(null),
   loading = ref(false),
   error = ref(''),
   doc = ref(''),
@@ -99,17 +106,15 @@ const notes: Record<ResourceKind, string> = {
   },
 };
 const rows = computed(() =>
-  tab.value === 'models'
-    ? models.value.map((m) => ({ id: m.key, name: m.label, group: m.provider, sub: m.key }))
-    : resources.value.map((r) => ({
-        id: r.id,
-        name: tab.value === 'plugins' && r.name === '本地或远程软件包' ? tr('本地或远程软件包') : r.name,
-        group: uiMessage(r.scope),
-        sub:
-          tab.value === 'plugins' || tab.value === 'mcp'
-            ? r.source.replace(/^Pi 配置\//, tr('Pi 配置/'))
-            : r.source,
-      })),
+  resources.value.map((r) => ({
+    id: r.id,
+    name: tab.value === 'plugins' && r.name === '本地或远程软件包' ? tr('本地或远程软件包') : r.name,
+    group: uiMessage(r.scope),
+    sub:
+      tab.value === 'plugins' || tab.value === 'mcp'
+        ? r.source.replace(/^Pi 配置\//, tr('Pi 配置/'))
+        : r.source,
+  })),
 );
 const groups = computed(() => {
   const g = new Map<string, typeof rows.value>();
@@ -124,8 +129,7 @@ const groups = computed(() => {
 const chosen = computed(
   () => groups.value.flatMap(([, list]) => list).find((r) => r.id === sel.value) || groups.value[0]?.[1][0],
 );
-const model = computed(() => models.value.find((m) => m.key === chosen.value?.id)),
-  resource = computed(() => resources.value.find((r) => r.id === chosen.value?.id));
+const resource = computed(() => resources.value.find((r) => r.id === chosen.value?.id));
 const label = computed(() => sections.find((s) => s.id === tab.value)!.label);
 const description = computed(() => {
   const text = resource.value?.description ?? '';
@@ -143,23 +147,14 @@ watch(
     clean(() => (live = false));
     error.value = '';
     warnings.value = [];
-    models.value = [];
     resources.value = [];
-    loading.value = t !== 'general';
-    if (t === 'general') return;
+    loading.value = t !== 'general' && t !== 'models';
+    if (t === 'general' || t === 'models') return;
     try {
-      if (t === 'models') {
-        const v = await api<ModelList>('models' + (rev.value ? '?refresh=1' : ''));
-        if (live) {
-          models.value = v.models;
-          defaultKey.value = v.defaultKey;
-        }
-      } else {
-        const v = await api<ResourceList>('config/' + t);
-        if (live) {
-          resources.value = v.items;
-          warnings.value = v.warnings;
-        }
+      const v = await api<ResourceList>('config/' + t);
+      if (live) {
+        resources.value = v.items;
+        warnings.value = v.warnings;
       }
     } catch (e) {
       if (live) error.value = (e as Error).message;
@@ -202,6 +197,7 @@ function remember() {
   );
 }
 function section(t: Tab) {
+  if (t !== tab.value && modelPage.value && !modelPage.value.allowLeave()) return;
   tab.value = t;
   q.value = '';
   sel.value = '';
@@ -209,6 +205,7 @@ function section(t: Tab) {
   remember();
 }
 function pick(id: string) {
+  if (sel.value === id && level.value === 'detail') return;
   sel.value = id;
   level.value = 'detail';
   remember();
@@ -222,6 +219,17 @@ function back() {
 }
 function pop(e: PopStateEvent) {
   const s = e.state?.deskSettings;
+  if (
+    !afterBack &&
+    depth &&
+    modelPage.value &&
+    (s?.tag !== tag || s.tab !== 'models') &&
+    !modelPage.value.allowLeave()
+  ) {
+    // Browser/OS Back uses this same stack; restore the entry if the user keeps their draft.
+    history.go(depth - (s?.tag === tag ? s.depth : 0));
+    return;
+  }
   if (s?.tag === tag) {
     depth = s.depth;
     tab.value = s.tab;
@@ -247,6 +255,7 @@ function leave(act: () => void) {
   act();
 }
 function close() {
+  if (modelPage.value && !modelPage.value.allowLeave()) return;
   leave(() => {});
 }
 function useModel(key: string) {
@@ -303,7 +312,13 @@ onUnmounted(() => {
       >
         <ChevronLeft />{{ tr('返回') }}</button
       ><strong>{{
-        phone && level !== 'home' ? (level === 'detail' ? chosen?.name : label) : tr('设置')
+        phone && level !== 'home'
+          ? level === 'detail'
+            ? tab === 'models'
+              ? modelHeading
+              : chosen?.name
+            : label
+          : tr('设置')
       }}</strong>
       <nav v-if="!phone" :aria-label="tr('设置栏目')">
         <button
@@ -437,13 +452,9 @@ onUnmounted(() => {
         <small>{{ tr('手机上始终用标签页切换。') }}</small>
       </section>
     </div>
-    <div v-else class="config-page">
+    <div v-else-if="tab !== 'models'" class="config-page">
       <div class="config-note">
-        <span>{{
-          tab === 'models'
-            ? tr('已认证的聊天模型。模型选择作用于工作台会话，不改 Pi 的全局配置。')
-            : notes[tab]
-        }}</span
+        <span>{{ notes[tab] }}</span
         ><button :title="tr('刷新列表')" :aria-label="tr('刷新列表')" @click="rev++"><RotateCcw /></button>
       </div>
       <p v-if="error" role="alert" class="status">{{ error }}</p>
@@ -477,27 +488,7 @@ onUnmounted(() => {
             ><small class="scope-tag">{{ chosen.group }}</small>
             <h2>{{ chosen.name }}</h2>
             <code>{{ chosen.sub }}</code>
-            <template v-if="model"
-              ><dl class="kv">
-                <dt>{{ tr('上下文窗口') }}</dt>
-                <dd>{{ model.context.toLocaleString(locale) }} tokens</dd>
-                <dt>{{ tr('最大输出') }}</dt>
-                <dd>{{ model.output.toLocaleString(locale) }} tokens</dd>
-                <dt>{{ tr('输入') }}</dt>
-                <dd>{{ model.images ? tr('文本、图片') : tr('文本') }}</dd>
-                <dt>{{ tr('推理') }}</dt>
-                <dd>{{ model.reasoning ? tr('支持') : tr('不支持') }}</dd>
-                <dt>{{ tr('Pi 默认模型') }}</dt>
-                <dd>{{ model.key === defaultKey ? tr('是') : tr('否') }}</dd>
-              </dl>
-              <button class="accent" :disabled="busy || readOnly" @click="useModel(model.key)">
-                {{ model.key === props.model ? tr('重新选择此模型') : tr('在会话中使用') }}
-              </button>
-              <p v-if="readOnly || busy" class="muted">
-                {{ tr('只读记录或正在运行的会话不能切换模型。') }}
-              </p></template
-            >
-            <template v-else-if="resource"
+            <template v-if="resource"
               ><p>{{ description }}</p>
               <template v-if="resource.readable"
                 ><h3>{{ tr('指令') }}</h3>
@@ -516,5 +507,22 @@ onUnmounted(() => {
         </section>
       </div>
     </div>
+    <ModelsPage
+      v-if="tab === 'models'"
+      v-show="!phone || level !== 'home'"
+      ref="modelPage"
+      :key="scope"
+      :scope="scope"
+      :selected="sel"
+      :phone="phone"
+      :detail="level === 'detail'"
+      :model="props.model"
+      :busy="busy"
+      :read-only="readOnly"
+      @pick="pick"
+      @heading="modelHeading = $event"
+      @catalog="emit('catalog', $event)"
+      @use="useModel"
+    />
   </dialog>
 </template>

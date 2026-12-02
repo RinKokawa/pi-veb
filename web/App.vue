@@ -84,6 +84,7 @@ const {
   partial: partialMeter,
   lastContext,
   contextLimit,
+  updateCatalog,
 } = useReadout(session, project);
 const groups = computed(() => projectGroups(library.value, allRows.value));
 const activeGroup = computed(() =>
@@ -826,11 +827,13 @@ onUnmounted(() => {
       :start="panel.slice(9)"
       :prefs="prefs"
       :root="root"
+      :scope="project"
       :model="session?.model ?? null"
       :read-only="!!session?.readOnlyReason"
       :busy="!!session?.busy || changing"
       @close="closePanel"
       @model="configure('model', $event)"
+      @catalog="updateCatalog"
       @insert="insert"
     />
     <ControlPicker
