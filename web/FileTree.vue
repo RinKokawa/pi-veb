@@ -155,14 +155,14 @@ async function choose(item: FileItem) {
         <component :is="open ? ChevronDown : ChevronRight" />文件</button
       ><input ref="pick" type="file" hidden @change="pick?.files?.[0] && stageUpload(pick.files[0])" /><button
         :disabled="!writable || sending"
-        :title="writable ? '上传至 ' + (target || '项目根目录') : '上传仅限 --coding 实例'"
+        :title="writable ? '上传至 ' + (target || '项目根目录') : '当前项目只读，不能上传'"
         aria-label="上传文件"
         @click="pick?.click()"
       >
         <Upload /></button
       ><button
         :disabled="!writable || sending"
-        :title="writable ? '在 ' + (target || '根目录') + ' 新建文件夹' : '新建文件夹仅限 --coding 实例'"
+        :title="writable ? '在 ' + (target || '根目录') + ' 新建文件夹' : '当前项目只读，不能新建文件夹'"
         aria-label="新建文件夹"
         @click="
           adding = !adding;

@@ -164,14 +164,12 @@ onUnmounted(() => {
           /></span>
           <span>{{ p.id === 'none' ? 'chat-only' : p.id }}</span>
           <span :id="'purpose-' + p.id" class="preset-purpose"
-            >{{ presetDescriptions[p.id] }}{{ p.enabled ? '' : ' · 需 --coding' }}</span
+            >{{ presetDescriptions[p.id] }}{{ p.enabled ? '' : ' · 不可用' }}</span
           >
           <small :id="'names-' + p.id">{{ p.tools.length ? p.tools.join(' · ') : '不调用工具' }}</small>
         </button>
         <p v-if="!toolPresets.length" class="preset-tip">正在读取工作区工具权限…</p>
-        <p v-else-if="toolPresets.some((p) => !p.enabled)" class="preset-tip">
-          当前实例只读。要使用开发工具，请在受信任项目单独用 <code>--coding</code> 启动。
-        </p>
+        <p v-else-if="toolPresets.some((p) => !p.enabled)" class="preset-tip">当前项目只读。</p>
       </div>
       <div v-else class="pick-list">
         <p v-if="error" role="alert">{{ error }}</p>

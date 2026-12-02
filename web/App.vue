@@ -20,7 +20,6 @@ import {
   Bot,
   Pencil,
   Info,
-  ShieldCheck,
   ListTree,
   RefreshCw,
   Quote,
@@ -181,7 +180,6 @@ const inspectors = ['history', 'branches', 'system', 'tools', 'agents', 'debug',
 const titles: Record<string, string> = {
   changes: 'Git 变更',
   folders: '打开项目',
-  access: '工作区权限',
   rename: '会话标题',
   compact: '压缩上下文',
   actions: '会话操作',
@@ -574,9 +572,7 @@ onUnmounted(() => {
           <PanelLeft />
         </button>
         <div class="bar-actions">
-          <button class="access-mode" :title="'查看工作区权限，不更改工具许可'" @click="show('access')">
-            <ShieldCheck />{{ catalog?.mode === 'coding' ? '编码模式' : '受限模式' }}</button
-          ><button
+          <button
             :disabled="!id || (!messages.length && native)"
             :aria-expanded="panel === 'history'"
             @click="show('history')"
@@ -832,23 +828,8 @@ onUnmounted(() => {
     />
     <Sheet v-if="titles[panel]" :key="panel" :title="titles[panel]" @close="closePanel"
       ><p v-if="panelError" class="status" role="alert">{{ panelError }}</p>
-      <template v-if="panel === 'access'"
-        ><p>
-          {{
-            catalog?.mode === 'coding'
-              ? '此实例允许编码工具。'
-              : '当前只启用读取工具；可以保存聊天，但不能通过文件面板写项目文件。'
-          }}
-        </p>
-        <small
-          >{{
-            library?.wide ? '可查看已授权的 Pi 历史项目。' : '仅启动目录和显式选择的子目录。'
-          }}
-          浏览器不能更改启动权限。</small
-        ></template
-      >
       <ProjectBrowser
-        v-else-if="panel === 'folders'"
+        v-if="panel === 'folders'"
         :library="library"
         @select="projectSelected"
         @added="projectSelected($event, true)"

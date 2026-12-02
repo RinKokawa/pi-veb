@@ -127,9 +127,7 @@ test(
     assert.ok(Math.abs(restoredHeight - resized) < 2, `restored file pane: ${resized} -> ${restoredHeight}`);
     await w.dblclick();
     assert.equal(Math.round((await nav.boundingBox()).width), 308);
-    await btn(page, '受限模式').click();
-    await page.getByRole('dialog', { name: '工作区权限' }).waitFor();
-    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('.topbar .access-mode').count(), 0);
     await btn(page, '分支').click();
     await page.getByRole('dialog', { name: '会话分支' }).getByText('此会话没有其他分支。').waitFor();
     await btn(page, '关闭面板').click();

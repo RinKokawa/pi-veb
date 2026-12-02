@@ -31,6 +31,6 @@ export function resolvePreset(policy: ToolPolicy, id: unknown): ToolPresetOption
   const option = policy.presets.find((p) => p.id === id);
   if (!option) throw new Fault(400, '未知工具预设。');
   if (!option.enabled || option.tools.some((n) => !policy.allowed.includes(n)))
-    throw new Fault(403, '当前实例只允许读取工具。开发工具需在受信任项目用 --coding 单独启动。');
+    throw new Fault(403, '当前项目只读，不能启用开发工具。');
   return option;
 }

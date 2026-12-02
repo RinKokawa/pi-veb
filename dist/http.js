@@ -1,7 +1,8 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, realpath } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { extname } from 'node:path';
+import { extname, relative } from 'node:path';
+import { projectToolMode } from './project-tools.js';
 import { DeskStore } from './store.js';
 import { errorText, Fault } from './fault.js';
 import { PiLibrary } from './library.js';
@@ -115,14 +116,33 @@ export async function startDesk(options) {
     // Native ESM in the CLI resolves its npm peer; a managed Pi install instead
     // passes the host-mapped SDK from the extension entrypoint (no physical peer).
     const sdk = options.sdk ?? (await import('@earendil-works/pi-coding-agent'));
-    const mode = options.mode ?? 'read-only', agentDir = options.agentDir ?? sdk.getAgentDir();
+    const agentDir = options.agentDir ?? sdk.getAgentDir();
     // Claim the actual socket before touching the profile: even a second launch in the
     // same workspace reports the occupied port, with no probe/bind race or fallback.
     const { server, host } = await bindLoopback(port);
-    const primary = await DeskStore.start(sdk, options.cwd, mode, agentDir, options.profile).catch(async (err) => {
+    let modeFor;
+    async function openStore(cwd) {
+        const mode = await modeFor(cwd);
+        const s = await DeskStore.start(sdk, cwd, mode, agentDir, options.profile);
+        try {
+            if (relative(cwd, s.cwd) !== '' || (await modeFor(s.cwd)) !== mode)
+                throw new Fault(409, '工作目录在打开期间发生了变化。');
+            return s;
+        }
+        catch (e) {
+            await s.close();
+            throw e;
+        }
+    }
+    let primary;
+    try {
+        modeFor = await projectToolMode(options.mode ?? 'read-only', options.codingProjects);
+        primary = await openStore(await realpath(options.cwd));
+    }
+    catch (e) {
         await drain(server);
-        throw err;
-    });
+        throw e;
+    }
     const library = new PiLibrary(sdk, primary.cwd, agentDir, options.piProjects === true, options.profile);
     const stores = new Map([[library.home.id, Promise.resolve(primary)]]);
     const readyStores = new Map([[library.home.id, primary]]);
@@ -188,14 +208,18 @@ export async function startDesk(options) {
         if (path === '/api/projects/browse' && req.method === 'GET')
             return json(res, 200, (await listFiles(primary.cwd, url.searchParams.get('path') ?? '')).filter((x) => x.directory));
         const project = await library.project(String(req.headers['x-desk-project'] ?? ''));
+        const mode = await modeFor(project.path);
         if (path === '/api/files/entries' && req.method === 'POST') {
             if (mode !== 'coding')
-                throw new Fault(403, '此实例是只读模式；请用 --coding 启动才可写入。');
+                throw new Fault(403, '当前项目只读，不能写入文件。');
             const d = await body(req, 5700000);
             if (typeof d.dir !== 'string' ||
                 !['folder', 'upload'].includes(String(d.kind)) ||
                 (d.kind === 'upload' && typeof d.data !== 'string'))
                 throw new Fault(400, '无效文件操作。');
+            // A slow upload may outlast the directory we checked at the start of the request.
+            if ((await modeFor(project.path)) !== 'coding')
+                throw new Fault(403, '当前项目只读，不能写入文件。');
             return json(res, 201, await addFileEntry(project.path, d.dir, d.name, d.kind === 'folder' ? undefined : d.data));
         }
         if (req.method === 'GET') {
@@ -243,7 +267,7 @@ export async function startDesk(options) {
             throw new Fault(503, 'Desk 正在关闭。');
         let opening = stores.get(project.id);
         if (!opening) {
-            opening = DeskStore.start(sdk, project.path, mode, agentDir, options.profile)
+            opening = openStore(project.path)
                 .then((s) => {
                 readyStores.set(project.id, s);
                 return s;
@@ -255,6 +279,8 @@ export async function startDesk(options) {
             stores.set(project.id, opening);
         }
         const store = await opening;
+        if (store.mode !== mode)
+            throw new Fault(409, '项目权限已变化，请重新打开。');
         if (path === '/api/models' && req.method === 'GET')
             return json(res, 200, await store.modelList(url.searchParams.get('refresh') === '1'));
         if (path === '/api/skills' && req.method === 'GET')
@@ -299,9 +325,11 @@ export async function startDesk(options) {
             }
         }
         const read = (fn) => native ? native.read(fn) : store.open(id).then(fn);
-        const write = (revision, fn, early = false) => {
+        const write = async (revision, fn, early = false) => {
             if (stopping)
                 throw new Fault(503, 'Desk 正在关闭。');
+            if ((await modeFor(store.cwd)) !== store.mode)
+                throw new Fault(409, '项目权限已变化，请重新打开。');
             return native ? native.write(revision, fn, early) : store.open(id).then(fn);
         };
         if (action === 'history' && req.method === 'GET')

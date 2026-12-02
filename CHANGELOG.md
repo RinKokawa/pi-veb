@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.1 — Develop in the same workbench
+
+- A single cross-project instance can offer development tools and file uploads/folder creation in exact projects named at launch (`--coding-project ABS_DIR`, repeatable). Chat, file operations and diagnostics use the selected project's mode, not the home project's. A grant does not discover another directory, include sibling checkouts, or survive directory replacement at the same name.
+- Remove the standing workspace-permissions button and dialog. Pi Web's restricted-resource indicator is about loading project resources, not a synonym for a read-only SDK toolset. Normal coding sessions need neither a permission dialog nor a second port to pick `default` or `full`.
+
 ## 0.8.0 — Tool presets and development mode
 
 - Offer `configured`, `chat-only`, `read-only`, `default` (read/bash/edit/write) and `full` (all seven built-ins). Show the tool names and mark presets that require a coding-enabled CLI. The same startup ceiling is enforced by the server and SDK; no browser action enables coding mode.

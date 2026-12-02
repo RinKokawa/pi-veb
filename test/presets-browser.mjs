@@ -38,7 +38,7 @@ for (const mode of ['read-only', 'coding']) {
       assert.equal(await option('full').isEnabled(), mode === 'coding');
       assert.ok((await option('default').innerText()).includes('bash'));
       assert.ok((await option('full').innerText()).includes('grep'));
-      if (mode === 'read-only') await dialog.getByText(/当前实例只读/).waitFor();
+      if (mode === 'read-only') await dialog.getByText('当前项目只读。', { exact: true }).waitFor();
       const box = await dialog.boundingBox();
       assert.ok(
         box.x >= 0 &&

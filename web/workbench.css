@@ -42,9 +42,6 @@
 .turn-rail svg {
   width: 13px;
 }
-.topbar .access-mode {
-  color: #a45500;
-}
 .topbar .header-meter {
   display: flex;
   align-items: center;
@@ -352,15 +349,9 @@
 :root[data-theme='dark'] .tool-card.ok summary b {
   color: #71c88b;
 }
-:root[data-theme='dark'] .access-mode {
-  color: #efa349;
-}
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) .tool-card.ok summary b {
     color: #71c88b;
-  }
-  :root:not([data-theme='light']) .access-mode {
-    color: #efa349;
   }
 }
 @media (max-width: 1050px) {
