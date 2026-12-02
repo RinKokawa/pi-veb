@@ -44,6 +44,7 @@ const emit = defineEmits<{
 const open = ref<Record<string, boolean>>({}),
   more = ref<Record<string, number>>({}),
   archived = ref<Record<string, string[]>>({}),
+  restored = ref<Record<string, Record<string, number>>>({}),
   shelf = ref(false),
   archiveGroup = ref('');
 const members = computed(
@@ -69,6 +70,8 @@ function loadArchive() {
     try {
       const x = JSON.parse(localStorage.getItem('desk.archive:' + p.path) || '[]');
       if (Array.isArray(x)) a[p.id] = x.filter((v) => typeof v === 'string');
+      const overrides = JSON.parse(localStorage.getItem('desk.restored:' + p.path) || '{}');
+      restored.value[p.id] = overrides && typeof overrides === 'object' ? overrides : {};
     } catch {}
   }
   archived.value = a;
@@ -76,7 +79,8 @@ function loadArchive() {
 watch(() => [...members.value.keys()].join(':'), loadArchive, { immediate: true });
 function storage(e: StorageEvent) {
   if (e.key === choiceKey.value) loadFolds();
-  if (e.key?.startsWith('desk.archive:')) loadArchive();
+  if (e.key === null || e.key.startsWith('desk.archive:') || e.key.startsWith('desk.restored:'))
+    loadArchive();
 }
 onMounted(() => window.addEventListener('storage', storage));
 onUnmounted(() => window.removeEventListener('storage', storage));
@@ -99,15 +103,20 @@ function foldAll(mode: 'all' | 'only' | 'none', id = '') {
     Object.fromEntries(props.groups.map((g) => [g.id, mode === 'all' || (mode === 'only' && g.id === id)])),
   );
 }
-const stored = (r: ProjectRow) => archived.value[r.project]?.includes(r.id) ?? false;
+const stored = (r: ProjectRow) =>
+  !r.busy &&
+  (!!archived.value[r.project]?.includes(r.id) ||
+    (!!r.archivedAt && r.archivedAt >= r.updated && (restored.value[r.project]?.[r.id] ?? 0) < r.archivedAt));
 const archivedCount = computed(() => props.groups.reduce((n, g) => n + g.rows.filter(stored).length, 0));
 function archive(rows: ProjectRow[], remove: boolean) {
   const by = new Map<string, Set<string>>();
   for (const r of rows) {
     if (r.busy && !remove) continue;
     const s = by.get(r.project) ?? new Set(archived.value[r.project]);
-    if (remove) s.delete(r.id);
-    else s.add(r.id);
+    if (remove) {
+      s.delete(r.id);
+      if (r.archivedAt) (restored.value[r.project] ??= {})[r.id] = r.archivedAt;
+    } else s.add(r.id);
     by.set(r.project, s);
   }
   for (const [key, s] of by) {
@@ -116,6 +125,7 @@ function archive(rows: ProjectRow[], remove: boolean) {
     if (p)
       try {
         localStorage.setItem('desk.archive:' + p.path, JSON.stringify([...s]));
+        localStorage.setItem('desk.restored:' + p.path, JSON.stringify(restored.value[key] ?? {}));
       } catch {}
   }
   if (!archivedCount.value) {
@@ -158,8 +168,15 @@ const sections = computed(() =>
 const days = computed(() => {
   const entries = sections.value
     .flatMap(({ g, rows }) => rows.map((r) => ({ r, label: g.label })))
-    .sort((a, b) => Number(b.r.busy) - Number(a.r.busy) || b.r.updated - a.r.updated);
-  return ['今天', '昨天', '近七天', '更早']
+    .sort(
+      (a, b) =>
+        Number(b.r.busy) - Number(a.r.busy) ||
+        (a.r.busy ? (b.r.created ?? 0) - (a.r.created ?? 0) : 0) ||
+        b.r.updated - a.r.updated ||
+        (b.r.created ?? 0) - (a.r.created ?? 0) ||
+        a.r.id.localeCompare(b.r.id),
+    );
+  return ['今天', '昨天', '过去 7 天', '更早']
     .map((title) => ({ title, items: entries.filter(({ r }) => dateSection(r) === title) }))
     .filter((d) => d.items.length);
 });
@@ -239,13 +256,16 @@ defineExpose({ resetShelf });
   <nav aria-label="会话列表" class="project-tree">
     <button v-if="shelf" class="other-project" @click="resetShelf"><Archive />返回活动会话</button>
     <template v-if="recent && !shelf"
-      ><section v-for="d in days" :key="d.title">
+      ><section v-for="d in days" :key="d.title" class="day-section">
         <button
           class="project-line"
+          :aria-label="d.title"
+          :title="`${d.title} · ${d.items.length}`"
           :aria-expanded="!dayFold[d.title]"
           @click="dayFold[d.title] = !dayFold[d.title]"
         >
-          <component :is="dayFold[d.title] ? ChevronRight : ChevronDown" />{{ d.title }}</button
+          <component :is="dayFold[d.title] ? ChevronRight : ChevronDown" />{{ d.title }}
+          <span class="day-count">· {{ d.items.length }}</span></button
         ><template v-if="!dayFold[d.title]"
           ><SessionRow
             v-for="{ r, label } in d.items"

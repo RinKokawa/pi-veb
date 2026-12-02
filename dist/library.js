@@ -1,7 +1,10 @@
 import { createHash } from 'node:crypto';
 import { open, readdir, realpath } from 'node:fs/promises';
 import { basename, isAbsolute, join, resolve, relative, sep } from 'node:path';
-import { lineOf, sessionTitle } from './conversation.js';
+import { sessionTitle } from './conversation.js';
+import { entryLine } from './transcript.js';
+import { tailBranch, recordedMeter } from './recorded-meter.js';
+import { CatalogMetadata } from './catalog-meta.js';
 import { Fault } from './fault.js';
 import { folder } from './files.js';
 import { deskSessionDir } from './store.js';
@@ -23,7 +26,9 @@ export function transcriptWindow(count, at) {
             truncated = true;
         }
         messages.push(line);
-        chars += line.text.length;
+        chars +=
+            line.text.length +
+                (line.calls ?? []).reduce((n, c) => n + c.name.length + (c.file?.length ?? 0) + 24, 0);
         if (chars >= 512000 || messages.length >= 700) {
             truncated ||= i > 0;
             break;
@@ -48,6 +53,7 @@ export class PiLibrary {
     deskRows = [];
     groupOrder = [];
     viewFile;
+    metadata;
     checked = 0;
     registered = new Map();
     scanJob;
@@ -56,34 +62,15 @@ export class PiLibrary {
         this.agentDir = agentDir;
         this.wide = wide;
         this.profile = profile;
+        this.metadata = new CatalogMetadata(agentDir, wide);
         this.home = projectOf(cwd);
         this.viewFile = new ProjectLayoutFile(deskSessionDir(cwd, agentDir, profile));
     }
-    // Summaries only: neither listing a group nor searching it opens a writer or takes its profile lock.
-    async summary(file) {
-        const st = await file.stat();
-        if (!st.isFile())
-            return null;
-        const head = this.sdk.parseSessionEntries(await slice(file, 0, Math.min(65536, st.size)));
-        const h = head[0];
-        if (h?.type !== 'session' ||
-            typeof h.id !== 'string' ||
-            !h.id ||
-            typeof h.cwd !== 'string' ||
-            !isAbsolute(h.cwd) ||
-            /^[/\\]{2}/.test(h.cwd))
-            return null;
-        const tail = st.size > 65536 ? this.sdk.parseSessionEntries(await slice(file, st.size - 32768, 32768)) : [];
-        let first = '', name = '';
-        for (const e of [...head, ...tail]) {
-            if (e.type === 'session_info' && typeof e.name === 'string')
-                name = e.name;
-            if (!first && e.type === 'message' && e.message?.role === 'user')
-                first = lineOf(e.message)?.text ?? '';
-        }
-        return { h, updated: st.mtimeMs, first, name };
-    }
+    // Summaries only: never get another workspace's writer lock to populate the rail.
     async scan() {
+        await this.metadata.refresh();
+        const files = new Set();
+        const relatives = new Map();
         const root = join(this.agentDir, 'sessions');
         const saved = new Map();
         for (const path of await this.viewFile.folders()) {
@@ -113,7 +100,7 @@ export class PiLibrary {
                 if (!file)
                     continue;
                 try {
-                    const meta = await this.summary(file);
+                    const meta = await this.metadata.read(file, path, (cwd) => this.wide || permitted.has(key(cwd)));
                     if (!meta)
                         continue;
                     const { h, name, first, updated } = meta;
@@ -121,8 +108,13 @@ export class PiLibrary {
                     if (!this.wide && !permitted.has(project.id))
                         continue;
                     const id = 'pi-' + key(path);
+                    files.add(path);
+                    if (meta.relative)
+                        relatives.set(id, meta.relative);
                     records.set(id, {
                         id,
+                        created: h.timestamp,
+                        archivedAt: this.metadata.archived(h.id),
                         file: path,
                         nativeId: h.id,
                         project: project.id,
@@ -152,7 +144,9 @@ export class PiLibrary {
                 if (!file)
                     continue;
                 try {
-                    const m = await this.summary(file);
+                    const path = join(dir, entry.name);
+                    const m = await this.metadata.read(file, path, (cwd) => key(cwd) === p.id);
+                    files.add(path);
                     if (m && key(m.h.cwd) === p.id)
                         deskRows.push({
                             id: m.h.id,
@@ -168,6 +162,15 @@ export class PiLibrary {
                 finally {
                     await file.close();
                 }
+            }
+        }
+        this.metadata.prune(files);
+        const byNative = new Map([...records.values()].map((r) => [r.project + ':' + r.nativeId, r]));
+        for (const [id, relation] of relatives) {
+            const r = records.get(id), parent = byNative.get(r.project + ':' + relation.parent);
+            if (parent && parent !== r) {
+                r.parentId = parent.id;
+                r.familyKind = relation.kind;
             }
         }
         await labelCheckouts([...projects.values()]);
@@ -271,7 +274,7 @@ export class PiLibrary {
                     : h.version !== 3 || st.nlink !== 1n
                         ? '此记录的格式或链接不支持原位写入，请使用 Pi 终端。'
                         : undefined;
-            const value = await use({ ...r, size, updated: Number(st.mtimeMs), revision, readOnlyReason, complete }, file);
+            const value = await use({ ...r, size, revision, readOnlyReason, complete }, file);
             if (revisionOf(await file.stat({ bigint: true })) !== stamp)
                 throw new Fault(409, 'Pi 记录正在变化，请等另一端完成后刷新。');
             return value;
@@ -292,31 +295,34 @@ export class PiLibrary {
             return this.sdk.SessionManager.inMemory(this.projects.get(project).path, undefined, entries);
         });
     }
+    // Cache only a few bounded public projections; identity, scope and the file revision are checked on every read.
+    previews = new Map();
     async view(id, project) {
         const detail = await this.inspect(id, project, async (r, file) => {
-            const tail = r.size > 12 * 1024 * 1024;
+            const hit = this.previews.get(id);
+            if (hit?.revision === r.revision)
+                return hit;
+            const tail = r.size > 32 * 1024 * 1024;
             const n = tail ? 1024 * 1024 : r.size;
             const entries = this.sdk.parseSessionEntries(await slice(file, r.size - n, n));
             const manager = tail
                 ? null
                 : this.sdk.SessionManager.inMemory(this.projects.get(project).path, undefined, entries);
-            const branch = manager?.getBranch() ?? entries;
-            const window = transcriptWindow(branch.length, (i) => {
-                const e = branch[i];
-                return e.type === 'message' ? lineOf(e.message) : null;
-            });
-            const ctx = manager?.buildSessionContext();
-            const first = branch.find((e) => e.type === 'message' && e.message.role === 'user');
+            const branch = manager?.getBranch() ?? tailBranch(entries);
+            const cwd = this.projects.get(project).path;
+            const window = transcriptWindow(branch.length, (i) => entryLine(branch[i], cwd));
+            const meter = recordedMeter(branch);
+            const meta = await this.metadata.read(file, r.file, (c) => key(c) === project);
             return {
                 id,
                 nativeId: r.nativeId,
-                title: manager
-                    ? sessionTitle(manager.getSessionName(), first?.type === 'message' ? lineOf(first.message)?.text : r.title)
-                    : r.title,
-                updated: r.updated,
+                title: meta ? sessionTitle(meta.name, meta.first || r.title) : r.title,
+                updated: meta?.updated ?? r.updated,
                 busy: false,
-                model: ctx?.model ? `${ctx.model.provider}/${ctx.model.modelId}` : null,
-                thinking: ctx?.thinkingLevel ?? '',
+                model: meter.model ?? meta?.model ?? null,
+                thinking: meter.thinking || meta?.thinking || '',
+                meter: tail ? undefined : meter,
+                fragment: tail,
                 partial: '',
                 error: null,
                 revision: r.revision,
@@ -325,6 +331,9 @@ export class PiLibrary {
                 truncated: tail || window.truncated,
             };
         });
+        if (!this.previews.has(id) && this.previews.size >= 4)
+            this.previews.delete(this.previews.keys().next().value);
+        this.previews.set(id, detail);
         const row = this.records.get(id);
         if (row?.nativeId === detail.nativeId && row.project === project) {
             row.title = detail.title;

@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { mkdir, realpath, stat, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import lockfile from 'proper-lockfile';
-import { Conversation, lineOf, sessionTitle } from './conversation.js';
+import { Conversation, sessionTitle } from './conversation.js';
+import { entryLine } from './transcript.js';
 import { Fault } from './fault.js';
 import { modelCard } from './inventory.js';
 // A Desk run must not recursively load the host's Desk extension, execute project
@@ -147,10 +148,8 @@ export class DeskStore {
             throw new Fault(413, '会话文件过大。');
         // A private manager changes its own leaf; the source live session keeps its branch.
         const manager = this.sdk.SessionManager.open(r.path, this.dir, this.cwd);
-        const e = manager
-            .getBranch(r.live?.leaf() ?? undefined)
-            .filter((e) => e.type === 'message' && lineOf(e.message))[through];
-        if (!e)
+        const e = manager.getBranch(r.live?.leaf() ?? undefined).filter((e) => entryLine(e, this.cwd))[through];
+        if (!e || e.type !== 'message')
             throw new Fault(404, '消息不存在。');
         manager.createBranchedSession(e.id);
         return this.saveCopy(manager, title, id);

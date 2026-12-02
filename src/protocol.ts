@@ -5,11 +5,39 @@ export interface Summary {
   updated: number;
   busy: boolean;
   parentId?: string;
+  created?: number;
+  /** Read-only UI metadata for this authorized native record, never a delete/hide permission. */
+  archivedAt?: number;
+  familyKind?: 'side' | 'subagent';
+}
+export interface RecordedUsage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  cost: number;
+}
+export interface Meter {
+  usage: RecordedUsage | null;
+  context: number | null;
+  model: string | null;
+  thinking: string;
+}
+export interface ToolLabel {
+  key?: string;
+  name: string;
+  file?: string;
 }
 export interface ChatLine {
   role: 'user' | 'assistant' | 'tool';
   text: string;
   at?: number;
+  calls?: ToolLabel[];
+  result?: { key?: string; name: string; failed: boolean };
+  thought?: boolean;
+  model?: string;
+  usage?: RecordedUsage;
+  compaction?: { tokens: number };
 }
 export interface ImageInput {
   type: 'image';
@@ -22,6 +50,8 @@ export interface Detail extends Summary {
   revision?: string;
   readOnlyReason?: string;
   truncated?: boolean;
+  fragment?: boolean;
+  meter?: Meter;
   model: string | null;
   thinking: string;
   preset?: string;

@@ -4,6 +4,7 @@ import { Plus, Search, Clock, Cpu, Layers, Settings, X } from '@lucide/vue';
 import type { ProjectGroup } from './project-model';
 import ProjectTree from './ProjectTree.vue';
 import FileTree from './FileTree.vue';
+import RailSizer from './RailSizer.vue';
 const props = defineProps<{
   groups: ProjectGroup[];
   names: Record<string, string>;
@@ -145,12 +146,13 @@ defineExpose({ startSearch, revealFiles });
         @picker="(k, el) => emit('panel', k, el)"
         @open="(p) => emit('file', p)"
         @changes="emit('panel', 'changes')"
-      />
+      /><RailSizer v-if="!tabbed" axis="files" />
     </div>
     <footer class="side-foot">
       <button @click="emit('panel', 'settings:models')"><Cpu />模型</button
       ><button @click="emit('panel', 'settings:skills')"><Layers />技能</button
       ><button @click="emit('panel', 'settings:general')"><Settings />设置</button>
     </footer>
+    <RailSizer axis="width" />
   </aside>
 </template>

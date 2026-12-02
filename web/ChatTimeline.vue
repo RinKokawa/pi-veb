@@ -1,0 +1,54 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import type { ChatLine } from '../src/protocol';
+import { timeline, money } from './timeline';
+import TranscriptStep from './TranscriptStep.vue';
+import { ChevronRight } from '@lucide/vue';
+const p = defineProps<{
+  messages: ChatLine[];
+  stamps: boolean;
+  markdown: boolean;
+  native: boolean;
+  disabled: boolean;
+  busy: boolean;
+}>();
+const emit = defineEmits<{ copy: [v: string]; fork: [i: number]; edit: [i: number] }>();
+const parts = computed(() => timeline(p.messages));
+const style = computed(() => ({
+  stamps: p.stamps,
+  markdown: p.markdown,
+  native: p.native,
+  disabled: p.disabled,
+  busy: p.busy,
+}));
+</script>
+<template>
+  <template v-for="s in parts" :key="s.steps[0].i"
+    ><details v-if="s.answer" class="process-group">
+      <summary>
+        <ChevronRight />{{ s.steps.length }} 条过程消息 · {{ s.tools }} 次工具调用<span
+          v-if="s.elapsed != null"
+        >
+          · 耗时 {{ s.elapsed >= 60 ? Math.floor(s.elapsed / 60) + 'm ' : '' }}{{ s.elapsed % 60 }}s</span
+        ><span v-if="s.usage"> · {{ money(s.usage.cost) }}</span>
+      </summary>
+      <TranscriptStep
+        v-for="a in s.steps"
+        :key="a.i"
+        :step="a"
+        v-bind="style"
+        @copy="emit('copy', $event)"
+        @fork="emit('fork', $event)"
+        @edit="emit('edit', $event)"
+      />
+    </details>
+    <TranscriptStep
+      v-for="a in s.answer ? [s.answer] : s.steps"
+      :key="a.i"
+      :step="a"
+      v-bind="style"
+      @copy="emit('copy', $event)"
+      @fork="emit('fork', $event)"
+      @edit="emit('edit', $event)"
+  /></template>
+</template>

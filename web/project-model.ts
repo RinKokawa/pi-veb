@@ -29,7 +29,29 @@ export function projectGroups(lib: Library | null, all: ProjectRow[]): ProjectGr
     });
   }
   const byMember = new Map([...groups.values()].flatMap((g) => g.members.map((p) => [p.id, g] as const)));
-  for (const r of all) byMember.get(r.project)?.rows.push(r);
+  // Only explicit side/subagent relations are nested. Ordinary forks stay independent;
+  // an orphan, ambiguous relation or cycle must never make a saved session disappear.
+  const byId = new Map(all.map((r) => [r.project + ':' + r.id, r]));
+  const roots = new Map<string, ProjectRow>();
+  for (const r of all) {
+    let p = r;
+    const seen = new Set([r.id]);
+    while (p.familyKind && p.parentId) {
+      const next = byId.get(r.project + ':' + p.parentId);
+      if (!next || seen.has(next.id)) {
+        p = r;
+        break;
+      }
+      seen.add(next.id);
+      p = next;
+    }
+    const k = p.project + ':' + p.id;
+    const root = roots.get(k) ?? { ...p };
+    root.updated = Math.max(root.updated, r.updated);
+    root.busy ||= r.busy;
+    roots.set(k, root);
+  }
+  for (const r of roots.values()) byMember.get(r.project)?.rows.push(r);
   const paths = new Map<string, ProjectGroup[]>();
   for (const g of groups.values()) {
     const name = g.label.toLowerCase();
@@ -69,6 +91,6 @@ export function dateSection(row: ProjectRow, today = new Date()) {
     : row.updated >= day(1)
       ? '昨天'
       : row.updated >= day(7)
-        ? '近七天'
+        ? '过去 7 天'
         : '更早';
 }

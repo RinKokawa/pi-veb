@@ -210,7 +210,8 @@ async function choose(item: FileItem) {
           aria-label="选择文件项目"
           @click="emit('picker', 'projects', $event.currentTarget as HTMLElement)"
         >
-          <bdi>{{ root || '选择项目…' }}</bdi></button
+          <bdi class="ell">{{ root?.split(/[\\/]/).filter(Boolean).at(-1) || root || '选择项目…' }}</bdi
+          ><i aria-hidden="true" class="cwd-dot"></i></button
         ><button
           v-if="checkout"
           :title="checkout"
@@ -236,7 +237,11 @@ async function choose(item: FileItem) {
         @click="choose(item)"
       >
         <span aria-hidden="true" class="indent">{{ '　'.repeat(Math.min(depth, 8)) }}</span
-        ><component :is="item.directory ? (expanded.has(item.path) ? FolderOpen : Folder) : FileText" /><span
+        ><component
+          v-if="item.directory"
+          class="file-chevron"
+          :is="expanded.has(item.path) ? ChevronDown : ChevronRight"
+        /><component :is="item.directory ? (expanded.has(item.path) ? FolderOpen : Folder) : FileText" /><span
           class="ell"
           >{{ q ? item.path : item.name }}</span
         >

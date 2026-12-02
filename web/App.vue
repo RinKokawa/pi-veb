@@ -20,6 +20,9 @@ import {
   Bot,
   Pencil,
   Info,
+  ShieldCheck,
+  ListTree,
+  RefreshCw,
   Quote,
 } from '@lucide/vue';
 import { version as deskVersion } from '../package.json';
@@ -27,6 +30,10 @@ import Sidebar from './Sidebar.vue';
 import Composer from './Composer.vue';
 import Sheet from './Sheet.vue';
 import MarkdownBody from './MarkdownBody.vue';
+import ChatTimeline from './ChatTimeline.vue';
+import UsageStrip from './UsageStrip.vue';
+import { short, revealMessage } from './timeline';
+import { useReadout } from './useReadout';
 import FilePane from './FilePane.vue';
 import SettingsWindow from './SettingsWindow.vue';
 import ControlPicker from './ControlPicker.vue';
@@ -68,6 +75,15 @@ const {
   refreshLibrary,
 } = useDesk();
 const prefs = usePreferences();
+const {
+  model: displayModel,
+  modelLabel,
+  thinking: displayThinking,
+  usage,
+  partial: partialMeter,
+  lastContext,
+  contextLimit,
+} = useReadout(session, project);
 const groups = computed(() => projectGroups(library.value, allRows.value));
 const activeGroup = computed(() =>
   groups.value.find((g) => g.members.some((p) => p.id === currentProject.value)),
@@ -160,10 +176,12 @@ const panel = ref(''),
   target = ref<{ item: HistoryItem; leaf: string | null } | null>(null);
 let serial = 0;
 let composerPicker = false;
-const inspectors = ['history', 'system', 'tools', 'agents', 'debug', 'info'];
+const inspectors = ['history', 'branches', 'system', 'tools', 'agents', 'debug', 'info'];
 const titles: Record<string, string> = {
   changes: 'Git 变更',
   folders: '打开项目',
+  access: '工作区权限',
+  handoff: '原生会话接力',
   rename: '会话标题',
   compact: '压缩上下文',
   actions: '会话操作',
@@ -463,7 +481,7 @@ function track() {
 }
 function jump(i: number) {
   closePanel();
-  nextTick(() => document.getElementById('msg-' + i)?.scrollIntoView({ block: 'center' }));
+  nextTick(() => revealMessage(i));
 }
 function selected() {
   const s = getSelection();
@@ -477,8 +495,6 @@ function selected() {
       ? s.toString().trim().slice(0, 4000)
       : '';
 }
-const stamp = (n?: number) =>
-  n ? new Date(n).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : '';
 const turns = computed(() =>
   messages.value
     .map((m, i) => ({ m, i }))
@@ -556,7 +572,9 @@ onUnmounted(() => {
           <PanelLeft />
         </button>
         <div class="bar-actions">
-          <button
+          <button class="access-mode" :title="'查看工作区权限，不更改工具许可'" @click="show('access')">
+            <ShieldCheck />{{ catalog?.mode === 'coding' ? '编码模式' : '受限模式' }}</button
+          ><button
             :disabled="!id || (!messages.length && native)"
             :aria-expanded="panel === 'history'"
             @click="show('history')"
@@ -571,6 +589,12 @@ onUnmounted(() => {
             <WandSparkles />生成标题</button
           ><button :disabled="!session" :aria-expanded="panel === 'agents'" @click="show('agents')">
             <Bot />Agents</button
+          ><button
+            :disabled="!id || !!session?.readOnlyReason"
+            :aria-expanded="panel === 'branches'"
+            @click="show('branches')"
+          >
+            <GitBranch />分支</button
           ><button title="系统提示词" :aria-expanded="panel === 'system'" @click="show('system')">
             <FileText />系统</button
           ><button title="工具定义" :aria-expanded="panel === 'tools'" @click="show('tools')">
@@ -585,6 +609,18 @@ onUnmounted(() => {
           @click="show('debug')"
         >
           <Bug /></button
+        ><button
+          v-if="usage"
+          class="header-meter"
+          :disabled="!!session?.readOnlyReason"
+          title="查看会话用量；上下文为上次有记录的请求"
+          @click="show('info')"
+        >
+          <UsageStrip :value="usage" :partial="partialMeter" /><span
+            v-if="lastContext && contextLimit"
+            class="context-stat"
+            >▱ {{ Math.round((lastContext / contextLimit) * 100) }}% / {{ short(contextLimit) }}</span
+          ></button
         ><button class="square" title="显示文件面板" aria-label="显示文件面板" @click="fileOpen = !fileOpen">
           <PanelRight />
         </button>
@@ -612,49 +648,57 @@ onUnmounted(() => {
         {{ notice }}<button aria-label="关闭提示" @click="notice = ''"><X /></button>
       </div>
       <small v-if="connection" class="status">{{ connection }}</small>
-      <section v-if="!welcome" ref="stream" class="transcript" aria-label="聊天记录" @scroll="track">
-        <div class="chat-column">
-          <p v-if="clipped" class="status">大记录：以下仅是最近片段，不代表完整活动分支。</p>
-          <article v-for="(m, i) in messages" :id="'msg-' + i" :key="i" :class="['message', m.role]">
-            <details v-if="m.role === 'tool'">
-              <summary><Wrench />{{ m.text.split('\n', 1)[0] }}</summary>
-              <pre>{{ m.text }}</pre>
-            </details>
-            <div v-else-if="m.role === 'user'" class="user-bubble">
-              <MarkdownBody v-if="prefs.userMarkdown" :text="m.text" /><template v-else>{{
-                m.text
-              }}</template>
-            </div>
-            <MarkdownBody v-else :text="m.text" />
-            <div class="msg-foot">
-              <time v-if="prefs.stamps">{{ stamp(m.at) }}</time
-              ><button title="复制消息" aria-label="复制消息" @click="copy(m.text)"><Copy />复制</button
-              ><button
-                v-if="!native"
-                title="从此条创建独立副本"
-                :disabled="!!session?.busy || creating"
-                @click="create(id, i)"
-              >
-                <GitFork />从此分叉</button
-              ><button
-                v-if="!native && m.role === 'user'"
-                :disabled="!!session?.busy || creating"
-                @click="editAt(i)"
-              >
-                <Pencil />从此处编辑
-              </button>
-            </div>
-          </article>
-          <article v-if="session?.busy" class="message assistant live">
-            <MarkdownBody :text="session.partial || '…'" /><small>Pi · 生成中</small>
-          </article>
-        </div>
-      </section>
-      <nav v-if="prefs.minimap && turns.length" class="turn-map" aria-label="回合导航">
-        <button v-for="({ m, i }, j) in turns" :key="i" :title="m.text.slice(0, 180)" @click="jump(i)">
-          {{ j + 1 }}
-        </button>
-      </nav>
+      <div v-if="!welcome" class="reading-area">
+        <section ref="stream" class="transcript" aria-label="聊天记录" @scroll="track">
+          <div class="chat-column">
+            <p v-if="clipped" class="status">
+              {{
+                session?.fragment
+                  ? '超大记录：仅显示文件末尾可验证的当前分支片段，用量只计此片段。'
+                  : '当前只显示活动分支最近的消息。'
+              }}
+            </p>
+            <ChatTimeline
+              :key="id"
+              :messages="messages"
+              :stamps="prefs.stamps"
+              :markdown="prefs.userMarkdown"
+              :native="native"
+              :disabled="!!session?.busy || creating"
+              :busy="!!session?.busy"
+              @copy="copy"
+              @fork="(i) => create(id, i)"
+              @edit="editAt"
+            />
+            <article v-if="session?.busy" class="message assistant live">
+              <MarkdownBody :text="session.partial || '…'" /><small>Pi · 生成中</small>
+            </article>
+          </div>
+        </section>
+        <nav class="turn-rail" aria-label="回合导航">
+          <button
+            :aria-expanded="prefs.minimap"
+            :title="prefs.minimap ? '收起回合导航' : '显示回合导航'"
+            @click="prefs.minimap = !prefs.minimap"
+          >
+            <ListTree />
+          </button>
+          <div v-if="prefs.minimap">
+            <button v-for="({ m, i }, j) in turns" :key="i" :title="m.text.slice(0, 180)" @click="jump(i)">
+              {{ j + 1 }}
+            </button>
+          </div>
+          <button
+            v-if="native"
+            class="rail-handoff"
+            aria-label="接力说明与操作"
+            title="原生会话接力；勿与终端同时发送"
+            @click="show('handoff')"
+          >
+            <ShieldCheck />
+          </button>
+        </nav>
+      </div>
       <div v-if="!follow && !welcome" class="to-bottom">
         <button @click="bottom"><ArrowDown />回到最新</button>
       </div>
@@ -687,12 +731,9 @@ onUnmounted(() => {
               </button></div
           ></template>
           <p v-if="session?.error" class="status" role="alert">{{ session.error }}</p>
-          <div v-if="native" class="native-bar">
-            <span>{{ session?.readOnlyReason || '续写原 Pi 会话 · 请勿与终端同时发送' }}</span>
-            <button :disabled="!!session?.busy" @click="select(id)">刷新记录</button>
-            <button :disabled="creating || !session || session.busy" @click="fork">
-              <GitFork />创建独立副本
-            </button>
+          <div v-if="native && session?.readOnlyReason" class="native-bar">
+            <span>{{ session.readOnlyReason }}</span
+            ><button @click="show('handoff')">原生会话操作</button>
           </div>
           <button
             v-if="!session?.readOnlyReason && prefs.quote && selection"
@@ -715,8 +756,10 @@ onUnmounted(() => {
             v-model="draft"
             :scope="draftKey"
             :rows="rows"
-            :model="session?.model ?? null"
-            :thinking="session?.thinking ?? ''"
+            :model="displayModel"
+            :label="modelLabel"
+            :native="native"
+            :thinking="displayThinking"
             :preset="preset"
             :busy="!!session?.busy"
             :waiting="
@@ -795,8 +838,43 @@ onUnmounted(() => {
     />
     <Sheet v-if="titles[panel]" :key="panel" :title="titles[panel]" @close="closePanel"
       ><p v-if="panelError" class="status" role="alert">{{ panelError }}</p>
+      <template v-if="panel === 'access'"
+        ><p>
+          {{
+            catalog?.mode === 'coding'
+              ? '此实例允许编码工具。'
+              : '当前只启用读取工具；可以保存聊天，但不能通过文件面板写项目文件。'
+          }}
+        </p>
+        <small
+          >{{
+            library?.wide ? '可查看已授权的 Pi 历史项目。' : '仅启动目录和显式选择的子目录。'
+          }}
+          浏览器不能更改启动权限。</small
+        ></template
+      >
+      <template v-else-if="panel === 'handoff'"
+        ><p>
+          {{
+            session?.readOnlyReason ||
+            '续写原 Pi 会话 · 请勿与终端同时发送。终端一轮结束后刷新记录；网页一轮结束后在终端重新载入。'
+          }}
+        </p>
+        <button
+          class="choice"
+          :disabled="!!session?.busy"
+          @click="
+            closePanel();
+            select(id);
+          "
+        >
+          <RefreshCw />刷新记录</button
+        ><button class="choice" :disabled="creating || !session || session.busy" @click="fork">
+          <GitFork />创建独立副本
+        </button></template
+      >
       <ProjectBrowser
-        v-if="panel === 'folders'"
+        v-else-if="panel === 'folders'"
         :library="library"
         @select="projectSelected"
         @added="projectSelected($event, true)"

@@ -1,0 +1,406 @@
+/* A reading column, not one chat bubble per journal entry. Tool results belong to the call. */
+.reading-area {
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+  display: flex;
+}
+.reading-area .transcript {
+  min-width: 0;
+  padding: 12px 18px 10px;
+  scrollbar-gutter: stable both-edges;
+}
+.reading-area .chat-column {
+  max-width: var(--desk-width, 820px);
+}
+.wide-chat .reading-area .chat-column {
+  max-width: none;
+}
+.turn-rail {
+  flex: 0 0 36px;
+  min-height: 0;
+  border-left: 1px solid var(--line);
+  background: var(--rail);
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  padding: 3px 0;
+  gap: 4px;
+}
+.turn-rail div {
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.turn-rail button {
+  width: 29px;
+  height: 26px;
+  padding: 2px;
+  font: 11px var(--desk-mono);
+  color: var(--sub);
+}
+.turn-rail svg {
+  width: 13px;
+}
+.turn-rail .rail-handoff {
+  margin-top: auto;
+  color: var(--blue);
+}
+.topbar .access-mode {
+  color: #a45500;
+}
+.topbar .header-meter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10px;
+  min-width: 0;
+  padding-inline: 8px;
+  color: var(--sub);
+}
+.usage-strip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  white-space: nowrap;
+  color: var(--sub);
+  font: 10px/16px var(--desk-font);
+  font-variant-numeric: tabular-nums;
+}
+.usage-strip small {
+  font-size: 10px;
+}
+.header-meter .usage-strip {
+  font-size: 11px;
+}
+.context-stat {
+  font-variant-numeric: tabular-nums;
+}
+.handoff-chip,
+.composer-tools .handoff-chip {
+  font-size: 10px;
+  color: var(--sub);
+  white-space: nowrap;
+}
+.author-model {
+  display: block;
+  font: 11px/17px var(--desk-font);
+  color: var(--sub);
+  margin: 0 0 4px;
+}
+.message .msg-foot {
+  height: auto;
+  min-height: 19px;
+  margin-top: 3px;
+  line-height: 1.3;
+}
+.message .msg-foot time {
+  margin-left: auto;
+}
+.message.user .msg-foot time {
+  margin-left: 0;
+  order: -1;
+}
+.message .msg-foot button {
+  font-size: 10px;
+  padding: 1px 3px;
+}
+.message .msg-foot .usage-strip {
+  margin-right: 4px;
+}
+.message:not(.user) .markdown {
+  line-height: 1.6;
+}
+.message {
+  margin: 0 0 18px;
+}
+.message.compact-step {
+  margin-bottom: 14px;
+}
+.thought-line,
+.message details.tool-card,
+.compaction-card {
+  border: 1px solid var(--line);
+  background: var(--soft);
+  border-radius: 6px;
+  min-width: 0;
+}
+.thought-line,
+.message details.tool-card > summary {
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 9px;
+  color: var(--sub);
+  font: 11px/17px var(--desk-mono);
+}
+.thought-line {
+  margin: 3px 0 6px;
+  background: transparent;
+}
+.thought-line svg {
+  width: 13px;
+}
+.message details.tool-card {
+  margin: 5px 0 0;
+  padding: 0;
+  background: var(--soft);
+  overflow: hidden;
+}
+.message details.tool-card.ok {
+  border-color: color-mix(in srgb, #2f8755 35%, var(--line));
+  background: color-mix(in srgb, #308a50 6%, var(--page));
+}
+.message details.tool-card.failed {
+  border-color: color-mix(in srgb, var(--error) 55%, var(--line));
+}
+.tool-card summary {
+  cursor: pointer;
+  list-style: none;
+}
+.tool-card summary::-webkit-details-marker,
+.process-group > summary::-webkit-details-marker {
+  display: none;
+}
+.tool-card summary b {
+  color: var(--text);
+  font-size: 12px;
+}
+.tool-card.ok summary b {
+  color: #237841;
+}
+.tool-card.failed summary b {
+  color: var(--error);
+}
+.tool-card summary svg {
+  width: 13px;
+  margin-left: auto;
+  flex: none;
+}
+.tool-card[open] summary svg {
+  transform: rotate(180deg);
+}
+.tool-card pre {
+  margin: 0;
+  max-height: 260px;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  background: var(--page);
+  padding: 8px;
+  color: var(--text);
+  font: 12px/1.5 var(--desk-mono);
+}
+.process-group {
+  margin: 8px 0 16px;
+}
+.process-group > summary {
+  cursor: pointer;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  color: var(--sub);
+  font-size: 12px;
+  min-height: 26px;
+}
+.process-group > summary svg {
+  width: 13px;
+}
+.process-group[open] > summary {
+  margin-bottom: 7px;
+}
+.process-group[open] > summary svg {
+  transform: rotate(90deg);
+}
+.compaction-card {
+  background: transparent;
+}
+.compaction-card header {
+  border-bottom: 1px solid var(--line);
+  background: var(--rail);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 9px;
+  font-size: 11px;
+}
+.compaction-card header time {
+  color: var(--sub);
+  font-size: 10px;
+}
+.compaction-card > div {
+  display: flex;
+  gap: 8px;
+  padding: 10px 12px;
+}
+.compaction-card svg {
+  width: 15px;
+}
+.compaction-card small {
+  display: block;
+  margin-top: 3px;
+  color: var(--sub);
+}
+.file-refs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+.file-refs button {
+  font: 11px/16px var(--desk-mono);
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--soft);
+  padding: 2px 6px;
+}
+.file-refs svg {
+  width: 12px;
+}
+.rootpath .ell {
+  min-width: 0;
+}
+.file-scope .rootpath {
+  display: flex;
+  justify-content: center;
+  direction: ltr;
+}
+.cwd-dot {
+  height: 7px;
+  width: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--blue);
+}
+.file-row .file-chevron {
+  width: 10px;
+  margin-right: -3px;
+}
+.day-section + .day-section {
+  margin-top: 8px;
+}
+.day-section .project-line {
+  font-size: 11px;
+}
+.day-count {
+  color: var(--sub);
+  font-size: 10px;
+}
+.day-section .session-row small {
+  max-width: 30%;
+}
+.rail-sizer {
+  display: none;
+}
+@media (min-width: 861px) {
+  .sidebar {
+    position: relative;
+    --rail-base: 260px;
+    --rail: min(calc(100vw - 420px), clamp(216px, var(--rail-choice, var(--rail-base)), 560px));
+    flex-basis: var(--rail);
+    width: var(--rail);
+  }
+  .side-body:not(.tabbed) {
+    --files-size: clamp(96px, var(--file-choice, 32%), calc(100% - 110px));
+    position: relative;
+    grid-template-rows: minmax(0, 1fr) var(--files-size);
+  }
+  .rail-sizer {
+    display: block;
+    position: absolute;
+    z-index: 3;
+    touch-action: none;
+    user-select: none;
+  }
+  .rail-sizer.width {
+    right: -3px;
+    top: 36px;
+    bottom: 0;
+    width: 6px;
+    cursor: col-resize;
+  }
+  .rail-sizer.files {
+    left: 0;
+    right: 0;
+    bottom: calc(var(--files-size) - 3px);
+    height: 6px;
+    cursor: row-resize;
+  }
+  .rail-sizer:focus-visible,
+  .rail-sizer:hover {
+    background: color-mix(in srgb, var(--blue) 32%, transparent);
+    outline: 0;
+  }
+  .sessions:not(:hover) {
+    scrollbar-color: transparent transparent;
+  }
+  .session-wrap.current:not(:hover):not(:focus-within) .session-row {
+    padding-right: 25px;
+  }
+  .session-wrap.current:not(:hover):not(:focus-within) .session-row small {
+    display: block;
+  }
+  .session-wrap.current:not(:hover):not(:focus-within) .row-actions button:first-child {
+    display: none;
+  }
+  .stage:not(.welcome) {
+    padding-inline: 18px 54px;
+  }
+}
+@media (min-width: 1700px) {
+  .sidebar {
+    --rail-base: 308px;
+  }
+}
+:root[data-theme='dark'] .tool-card.ok summary b {
+  color: #71c88b;
+}
+:root[data-theme='dark'] .access-mode {
+  color: #efa349;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .tool-card.ok summary b {
+    color: #71c88b;
+  }
+  :root:not([data-theme='light']) .access-mode {
+    color: #efa349;
+  }
+}
+@media (max-width: 1050px) {
+  .topbar .context-stat {
+    display: none;
+  }
+}
+@media (max-width: 860px) {
+  .turn-rail {
+    display: none;
+  }
+  .reading-area .transcript {
+    padding-inline: 12px;
+    scrollbar-gutter: auto;
+  }
+  .topbar .header-meter {
+    display: none;
+  }
+  .composer-tools .handoff-chip span {
+    display: none;
+  }
+  .message .msg-foot {
+    flex-wrap: wrap;
+  }
+  .process-group > summary {
+    font-size: 11px;
+  }
+  .chat-column {
+    min-width: 0;
+  }
+  .day-section .session-row {
+    min-height: 38px;
+  }
+  .stage:not(.welcome) {
+    padding-inline: 12px;
+  }
+}

@@ -114,7 +114,9 @@ test('transcript projection omits system prompts, thinking and tool call argumen
   try {
     const d = c.snapshot();
     assert.equal(d.title, 'first message');
-    assert.equal(d.messages.at(-1).text, '[read]\nvisible');
+    assert.equal(d.messages.at(-1).text, 'visible');
+    assert.equal(d.messages.at(-1).calls[0].name, 'read');
+    assert.equal(d.messages.at(-1).thought, true);
     assert.ok(!JSON.stringify(d).includes(hidden));
   } finally {
     await c.close();

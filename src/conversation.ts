@@ -4,28 +4,9 @@ import { errorText, Fault } from './fault.js';
 import { modelCard } from './inventory.js';
 import type { HistoryTree, ToolField } from './protocol.js';
 
-type PiMessage = AgentSession['messages'][number];
+import { entryLine, lineOf, lineLabel } from './transcript.js';
 export function sessionTitle(name?: string, first?: string): string {
   return name?.trim() || [...(first ?? '').trim().replace(/\s+/gu, ' ')].slice(0, 140).join('') || '新会话';
-}
-
-export function lineOf(m: PiMessage): ChatLine | null {
-  if (m.role !== 'assistant' && m.role !== 'user' && m.role !== 'toolResult') return null;
-  const text =
-    typeof m.content === 'string'
-      ? m.content
-      : (Array.isArray(m.content) ? m.content : [])
-          .map((block) => {
-            if (block.type === 'text') return block.text;
-            if (block.type === 'toolCall') return `[${block.name}]`;
-            if (block.type === 'image') return '[图片]';
-            return ''; // Never send thinking blocks, provider signatures, or tool arguments to the browser.
-          })
-          .filter(Boolean)
-          .join('\n');
-  if (m.role === 'toolResult')
-    return { role: 'tool', at: m.timestamp, text: `${m.toolName}${m.isError ? ' · error' : ''}\n${text}` };
-  return text ? { role: m.role, at: m.timestamp, text } : null;
 }
 
 /** One writer per SDK session. Disconnecting a tab does not abort its run. */
@@ -48,33 +29,38 @@ export class Conversation {
     private allowed: string[] = [],
     private browserId = agent.sessionId,
   ) {
-    for (const entry of agent.sessionManager.getBranch()) {
-      if (entry.type !== 'message') continue;
-      const line = lineOf(entry.message);
-      if (line) this.remember(line);
-    }
+    this.loadBranch();
     this.unsubscribe = agent.subscribe((event) => this.onEvent(event));
   }
 
+  private loadBranch() {
+    this.lines = [];
+    this.first = undefined;
+    const m = this.agent.sessionManager;
+    for (const e of m.getBranch()) {
+      const l = entryLine(e, m.getCwd?.());
+      if (l) this.remember(l);
+    }
+  }
   leaf() {
     return this.agent.sessionManager.getLeafId();
   }
   history(): HistoryTree {
     const m = this.agent.sessionManager,
-      branch = m.getBranch().filter((e) => e.type === 'message' && lineOf(e.message));
+      branch = m.getBranch().filter((e) => entryLine(e, m.getCwd?.()));
     const active = new Map(branch.map((e, i) => [e.id, i]));
     const parent = new Map<string, string | null>();
     const items: HistoryTree['items'] = [];
     for (const e of m.getEntries()) {
       const ancestor = e.parentId ? (parent.get(e.parentId) ?? null) : null;
-      const l = e.type === 'message' ? lineOf(e.message) : null;
+      const l = e.type === 'message' ? lineOf(e.message, m.getCwd?.()) : null;
       parent.set(e.id, l ? e.id : ancestor);
       if (l)
         items.push({
           entry: e.id,
           parent: ancestor,
           role: l.role,
-          label: l.text.slice(0, 220),
+          label: lineLabel(l).slice(0, 220),
           index: active.get(e.id) ?? -1,
           at: l.at,
         });
@@ -103,16 +89,9 @@ export class Conversation {
       // branch across reloads and full copies without adding anything to the model context.
       this.agent.sessionManager.appendCustomEntry('pi-vue-desk.navigation', {});
       this.agent.setActiveToolsByName(active);
-      this.lines = [];
-      this.first = undefined;
       this.error = null;
       this.partial = '';
-      for (const x of this.agent.sessionManager.getBranch()) {
-        if (x.type === 'message') {
-          const l = lineOf(x.message);
-          if (l) this.remember(l);
-        }
-      }
+      this.loadBranch();
       this.updated = Date.now();
       this.emit({ type: 'snapshot', data: this.snapshot() });
       return { draft: result.editorText ?? null };
@@ -206,13 +185,16 @@ export class Conversation {
     this.emit({ type: 'state', summary: this.summary(), error: this.error });
   }
   private onEvent(event: AgentSessionEvent) {
-    if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
+    if (event.type === 'compaction_end' && !!event.result && !event.aborted) {
+      this.loadBranch();
+      this.emit({ type: 'snapshot', data: this.snapshot() });
+    } else if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
       const text = event.assistantMessageEvent.delta;
       this.partial += text;
       this.emit({ type: 'delta', text });
     } else if (event.type === 'message_end') {
       const m = event.message;
-      const line = lineOf(m);
+      const line = lineOf(m, this.agent.sessionManager.getCwd?.());
       if (line) this.remember(line);
       if (m.role === 'assistant') {
         this.partial = '';
@@ -370,7 +352,6 @@ export class Conversation {
   rename(title: string) {
     if (this.changing) throw new Fault(409, '请等待当前会话操作结束。');
     this.agent.setSessionName(title);
-    this.updated = Date.now();
     this.state();
   }
   async close() {

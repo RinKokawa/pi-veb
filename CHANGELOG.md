@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0 — Conversation display and recent-session parity
+
+- Render assistant steps, paired tool/result cards, compaction boundaries, recorded usage and final answers. Fold process details above a completed answer; history jumps reveal folded steps. No raw reasoning or tool arguments are projected.
+- Resolve native names and activity from the journal, not just its edges or filesystem mtime. Honor existing Pi Web archive marks for authorized native sessions without writing back. A matching optional metadata cache avoids rescanning unchanged large logs. The desktop date list shows counts and keeps the project label visible on the selected row.
+- Align the reading and input columns, add persistent adjustable sidebar/file dividers, a turn rail, permission details and a real branch inspector. Keep handoff actions accessible without a standing banner above the composer.
+
 ## 0.6.0 — Project navigation
 
 - List authorized projects in the sidebar. Expand without switching, open a session directly, search across groups, or toggle a dated list. A group's plus targets its cwd; its menu pins, renames, moves, folds and opens it in Files or in a new tab.

@@ -45,7 +45,8 @@ test(
       await page.getByText('Hello from local Pi.', { exact: true }).waitFor();
       await page.waitForFunction(
         () =>
-          document.querySelector('.native-bar button')?.disabled === false &&
+          !!document.querySelector('.handoff-chip') &&
+          !document.querySelector('.send.stop') &&
           document.querySelector('textarea')?.value === '',
       );
       assert.equal(await row.count(), 1);
@@ -56,6 +57,7 @@ test(
           .some((e) => e.type === 'message' && e.message.role === 'assistant'),
       );
       add(SessionManager.open(path), 'seen on refresh');
+      await page.getByRole('button', { name: '原生会话操作', exact: true }).click();
       await page.getByRole('button', { name: '刷新记录' }).click();
       await page.getByText('seen on refresh', { exact: true }).waitFor();
       await page.reload();
@@ -66,6 +68,7 @@ test(
       await page.screenshot({ path: 'test-results/ui/native-handoff.png' });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       const original = await readFile(path);
+      await page.getByRole('button', { name: '原生会话操作', exact: true }).click();
       await page.getByRole('button', { name: '创建独立副本', exact: true }).click();
       await page.getByRole('heading', { name: '原生接力测试 · 副本' }).waitFor();
       assert.notEqual(new URL(page.url()).searchParams.get('session'), alias);

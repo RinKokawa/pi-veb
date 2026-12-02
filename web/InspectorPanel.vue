@@ -25,6 +25,7 @@ const labels: Record<string, string> = {
   system: '系统提示词',
   tools: '工具定义',
   history: '完整历史',
+  branches: '会话分支',
   info: '会话信息',
   debug: '调试',
   agents: 'Agents',
@@ -65,7 +66,7 @@ watch(
       } else if (k === 'info') {
         const v = await api<Info>(base + 'info');
         if (ok) stats.value = v;
-      } else if (k === 'history' && !props.native) {
+      } else if ((k === 'history' && !props.native) || k === 'branches') {
         const v = await api<HistoryTree>(base + 'history');
         if (ok) tree.value = v;
       } else if (k === 'debug') {
@@ -91,16 +92,25 @@ const entries = computed<HistoryItem[]>(() =>
         parent: null,
         index: i,
         role: m.role,
-        label: m.text.slice(0, 220),
+        label: (
+          m.text ||
+          m.calls?.map((c) => [c.name, c.file].filter(Boolean).join(' ')).join(' · ') ||
+          '思考'
+        ).slice(0, 220),
         at: m.at,
       }))
     : (tree.value?.items ?? []),
 );
+const leaves = computed(() => {
+  const items = tree.value?.items ?? [],
+    parents = new Set(items.map((i) => i.parent));
+  return items.filter((i) => !parents.has(i.entry));
+});
 const hits = computed(() =>
   entries.value.filter(
     (n) =>
       (role.value === 'all' || role.value === n.role) &&
-      (props.session?.messages[n.index]?.text ?? n.label).toLowerCase().includes(q.value.toLowerCase()),
+      (props.session?.messages[n.index]?.text || n.label).toLowerCase().includes(q.value.toLowerCase()),
   ),
 );
 const family = computed(() => {
@@ -170,6 +180,21 @@ function activate(n: HistoryItem) {
         </div>
       </article>
     </div>
+    <div v-else-if="kind === 'branches'" class="history-view">
+      <small v-if="!leaves.some((l) => l.index < 0)">此会话没有其他分支。</small
+      ><small v-if="tree?.truncated">仅列出最近历史中的分支末端。</small>
+      <div v-for="n in leaves" :key="n.entry" class="history-line">
+        <button
+          :disabled="(native && (n.index < 0 || session?.truncated)) || session?.busy"
+          @click="activate(n)"
+        >
+          <GitBranch /><small>{{ n.index >= 0 ? '当前分支' : '其他分支' }}</small
+          ><span class="ell">{{ n.label }}</span>
+        </button>
+      </div>
+      <p v-if="native">原记录仅查看分支；要编辑请先创建独立副本。</p>
+      <button :disabled="session?.busy" @click="emit('fork')"><GitFork />创建独立副本</button>
+    </div>
     <div v-else-if="kind === 'history'" class="history-view">
       <div class="history-filter">
         <Search /><input
@@ -204,10 +229,18 @@ function activate(n: HistoryItem) {
       </div>
     </div>
     <div v-else-if="kind === 'agents'" class="agents-list">
-      <small>主会话及其 Desk 副本</small>
+      <small>主会话、已保存的子会话及 Desk 副本</small>
       <div v-for="r in family" :key="r.id">
         <button class="agent-pick" @click="emit('choose', r.id)">
-          <GitFork v-if="r.parentId" /><b>{{ r.parentId ? '分支' : '主代理' }}</b
+          <GitFork v-if="r.parentId" /><b>{{
+            r.familyKind === 'side'
+              ? '旁聊'
+              : r.familyKind === 'subagent'
+                ? '子代理'
+                : r.parentId
+                  ? '分支'
+                  : '主代理'
+          }}</b
           ><span class="ell">{{ r.title }}</span
           ><Check v-if="r.id === id" /></button
         ><button :aria-label="'新标签打开 ' + r.title" @click="openTab(r.id)"><ExternalLink /></button>
