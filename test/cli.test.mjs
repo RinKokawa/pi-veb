@@ -18,6 +18,8 @@ test('standalone CLI opens only on loopback; coding tools require the explicit f
     const { id } = await ok(await api('sessions', 'POST', {}), 201);
     const path = `sessions/${id}`;
     assert.equal((await ok(await api(path))).model, 'desk-fixture/desk-test');
+    assert.deepEqual((await ok(await api(path + '/controls'))).activeTools.sort(), ['bash', 'edit', 'read', 'write']);
+    await ok(await api(path + '/controls', 'PATCH', { kind: 'tools', value: 'full' }));
     await ok(await api(path + '/messages', 'POST', { text: 'hello' }), 202);
     await until(async () => !(await ok(await api(path))).busy);
     assert.deepEqual(f.requests[0].tools.map(v => v.function.name).sort(), ['bash', 'edit', 'find', 'grep', 'ls', 'read', 'write']);

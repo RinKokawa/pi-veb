@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 
-export async function fixture(t) {
+export async function fixture(t, { nextToolCall } = {}) {
   const base = await mkdtemp(join(tmpdir(), 'pi-vue-desk-test-'));
   const cwd = join(base, 'workspace'), agentDir = join(base, 'agent');
   await Promise.all([mkdir(cwd), mkdir(agentDir)]);
@@ -22,6 +22,11 @@ export async function fixture(t) {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
     function frame(delta, finish_reason = null) {
       res.write('data: ' + JSON.stringify({ id: 'fixture-1', object: 'chat.completion.chunk', created: 123, model: 'desk-test', choices: [{ index: 0, delta, finish_reason }] }) + '\n\n');
+    }
+    const call = nextToolCall?.(payload);
+    if (call) {
+      frame({ role: 'assistant', tool_calls: [{ index: 0, id: 'fixture-call', type: 'function', function: { name: call.name, arguments: JSON.stringify(call.args) } }] });
+      frame({}, 'tool_calls'); res.end('data: [DONE]\n\n'); return;
     }
     frame({ role: 'assistant', content: 'Hello ' });
     if (JSON.stringify(payload.messages.at(-1)).includes('WAIT_FOR_STOP')) return;

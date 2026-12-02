@@ -6,6 +6,7 @@ import type { ResourceLoader } from '@earendil-works/pi-coding-agent';
 import { Conversation, sessionTitle } from './conversation.js';
 import { entryLine } from './transcript.js';
 import { Fault } from './fault.js';
+import { toolPolicy, type ToolPolicy } from './tool-presets.js';
 import { modelCard } from './inventory.js';
 import type { NativeRecord } from './library.js';
 import type { ModelList } from './protocol.js';
@@ -61,6 +62,7 @@ export class DeskStore {
     private sdk: PiSdk,
     readonly cwd: string,
     readonly mode: ToolMode,
+    readonly policy: ToolPolicy,
     private agentDir: string,
     private dir: string,
     private unlock: () => Promise<void>,
@@ -76,6 +78,8 @@ export class DeskStore {
     const cwd = await realpath(workspace);
     if (!(await stat(cwd)).isDirectory()) throw new Error('Workspace must be a directory.');
     const dir = deskSessionDir(cwd, agentDir, profile);
+    const settings = sdk.SettingsManager.create(cwd, agentDir, { projectTrusted: false });
+    const policy = toolPolicy(mode, settings.getDefaultTools());
     await mkdir(dir, { recursive: true, mode: 0o700 });
     let lost = false;
     let store: DeskStore | undefined;
@@ -92,7 +96,7 @@ export class DeskStore {
         throw err;
       });
     const unlock = () => (lost ? Promise.resolve() : release());
-    store = new DeskStore(sdk, cwd, mode, agentDir, dir, unlock);
+    store = new DeskStore(sdk, cwd, mode, policy, agentDir, dir, unlock);
     try {
       const list = await sdk.SessionManager.list(cwd, dir);
       const byPath = new Map(list.map((s) => [s.path, s.id]));
@@ -122,7 +126,7 @@ export class DeskStore {
       ...(r.live?.summary() ?? r.saved),
       parentId: r.saved.parentId,
     })).sort((a, b) => b.updated - a.updated);
-    return { workspace: this.cwd, mode: this.mode, sessions };
+    return { workspace: this.cwd, mode: this.mode, toolPresets: this.policy.presets, sessions };
   }
   async create(): Promise<Summary> {
     this.requireOpen();
@@ -216,19 +220,15 @@ export class DeskStore {
   }
   async runtime(sessionManager: Manager, updated: number, browserId?: string) {
     this.requireOpen();
-    const tools =
-      this.mode === 'coding'
-        ? ['read', 'ls', 'find', 'grep', 'bash', 'edit', 'write']
-        : ['read', 'ls', 'find', 'grep'];
     const { session } = await this.sdk.createAgentSession({
       cwd: this.cwd,
       agentDir: this.agentDir,
       sessionManager,
       resourceLoader: deskResources(this.sdk),
       settingsManager: this.sdk.SettingsManager.create(this.cwd, this.agentDir, { projectTrusted: false }),
-      tools,
+      tools: [...this.policy.allowed],
     });
-    return new Conversation(session, updated, tools, browserId);
+    return new Conversation(session, updated, this.policy, browserId);
   }
   close() {
     return (this.shutdown ??= this.dispose());

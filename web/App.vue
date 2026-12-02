@@ -814,6 +814,7 @@ onUnmounted(() => {
       :model="session?.model ?? null"
       :thinking="session?.thinking ?? ''"
       :preset="preset"
+      :tool-presets="catalog?.toolPresets ?? []"
       @choose="configure"
       @close="closePanel"
     />

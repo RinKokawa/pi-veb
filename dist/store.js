@@ -5,6 +5,7 @@ import lockfile from 'proper-lockfile';
 import { Conversation, sessionTitle } from './conversation.js';
 import { entryLine } from './transcript.js';
 import { Fault } from './fault.js';
+import { toolPolicy } from './tool-presets.js';
 import { modelCard } from './inventory.js';
 // A Desk run must not recursively load the host's Desk extension, execute project
 // packages, or expose terminal-only UI hooks. Model discovery/auth still belong to Pi.
@@ -35,15 +36,17 @@ export class DeskStore {
     sdk;
     cwd;
     mode;
+    policy;
     agentDir;
     dir;
     unlock;
     records = new Map();
     shutdown;
-    constructor(sdk, cwd, mode, agentDir, dir, unlock) {
+    constructor(sdk, cwd, mode, policy, agentDir, dir, unlock) {
         this.sdk = sdk;
         this.cwd = cwd;
         this.mode = mode;
+        this.policy = policy;
         this.agentDir = agentDir;
         this.dir = dir;
         this.unlock = unlock;
@@ -53,6 +56,8 @@ export class DeskStore {
         if (!(await stat(cwd)).isDirectory())
             throw new Error('Workspace must be a directory.');
         const dir = deskSessionDir(cwd, agentDir, profile);
+        const settings = sdk.SettingsManager.create(cwd, agentDir, { projectTrusted: false });
+        const policy = toolPolicy(mode, settings.getDefaultTools());
         await mkdir(dir, { recursive: true, mode: 0o700 });
         let lost = false;
         let store;
@@ -70,7 +75,7 @@ export class DeskStore {
             throw err;
         });
         const unlock = () => (lost ? Promise.resolve() : release());
-        store = new DeskStore(sdk, cwd, mode, agentDir, dir, unlock);
+        store = new DeskStore(sdk, cwd, mode, policy, agentDir, dir, unlock);
         try {
             const list = await sdk.SessionManager.list(cwd, dir);
             const byPath = new Map(list.map((s) => [s.path, s.id]));
@@ -101,7 +106,7 @@ export class DeskStore {
             ...(r.live?.summary() ?? r.saved),
             parentId: r.saved.parentId,
         })).sort((a, b) => b.updated - a.updated);
-        return { workspace: this.cwd, mode: this.mode, sessions };
+        return { workspace: this.cwd, mode: this.mode, toolPresets: this.policy.presets, sessions };
     }
     async create() {
         this.requireOpen();
@@ -201,18 +206,15 @@ export class DeskStore {
     }
     async runtime(sessionManager, updated, browserId) {
         this.requireOpen();
-        const tools = this.mode === 'coding'
-            ? ['read', 'ls', 'find', 'grep', 'bash', 'edit', 'write']
-            : ['read', 'ls', 'find', 'grep'];
         const { session } = await this.sdk.createAgentSession({
             cwd: this.cwd,
             agentDir: this.agentDir,
             sessionManager,
             resourceLoader: deskResources(this.sdk),
             settingsManager: this.sdk.SettingsManager.create(this.cwd, this.agentDir, { projectTrusted: false }),
-            tools,
+            tools: [...this.policy.allowed],
         });
-        return new Conversation(session, updated, tools, browserId);
+        return new Conversation(session, updated, this.policy, browserId);
     }
     close() {
         return (this.shutdown ??= this.dispose());

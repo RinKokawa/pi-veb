@@ -239,7 +239,7 @@ defineExpose({
         aria-label="更改工具预设"
         @click="emit('panel', 'preset', $event.currentTarget as HTMLElement)"
       >
-        <Wrench />{{ preset }}</button
+        <Wrench />{{ preset === 'none' ? '仅聊天' : preset }}</button
       ><button title="压缩上下文" aria-label="压缩上下文" @click="emit('panel', 'compact')">
         <Minimize2 />压缩
       </button>

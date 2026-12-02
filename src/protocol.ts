@@ -1,4 +1,11 @@
 export type ToolMode = 'read-only' | 'coding';
+export type ToolPreset = 'configured' | 'none' | 'read-only' | 'default' | 'full';
+export interface ToolPresetOption {
+  id: ToolPreset;
+  /** Disabled presets describe their required tools, not tools granted to this instance. */
+  enabled: boolean;
+  tools: string[];
+}
 export interface Summary {
   id: string;
   title: string;
@@ -55,7 +62,7 @@ export interface Detail extends Summary {
   meter?: Meter;
   model: string | null;
   thinking: string;
-  preset?: string;
+  preset?: ToolPreset;
   messages: ChatLine[];
   partial: string;
   error: string | null;
@@ -63,6 +70,7 @@ export interface Detail extends Summary {
 export interface Catalog {
   workspace: string;
   mode: ToolMode;
+  toolPresets: ToolPresetOption[];
   sessions: Summary[];
 }
 export interface Project {

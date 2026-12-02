@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Conversation } from '../dist/conversation.js';
+import { toolPolicy } from '../dist/tool-presets.js';
+const policy = toolPolicy('read-only');
 
 function agent(extra) {
   return {
     sessionId: 'example',
     model: { id: 'fixture', provider: 'local' },
     subscribe: () => () => {},
+    setActiveToolsByName() {},
     dispose() {},
     async abort() {},
     sessionManager: { getBranch: () => [] },
@@ -22,6 +25,7 @@ test('a preflight rejection is not reported as an accepted prompt', async () => 
       },
     }),
     0,
+    policy,
   );
   try {
     await assert.rejects(c.send('keep my draft'), (e) => e.status === 422);
@@ -53,6 +57,7 @@ test('stop requested during async preflight is replayed when Pi actually starts'
       },
     }),
     0,
+    policy,
   );
   const accepted = c.send('hello'),
     stopped = c.stop();
@@ -79,6 +84,7 @@ test('title generation is visible as busy, cancellable and never applied on canc
       },
     }),
     0,
+    policy,
   );
   try {
     const candidate = assert.rejects(c.suggestTitle(), (e) => e.status === 409);
@@ -110,7 +116,7 @@ test('transcript projection omits system prompts, thinking and tool call argumen
       ],
     },
   ].map((message) => ({ type: 'message', message }));
-  const c = new Conversation(agent({ sessionManager: { getBranch: () => branch } }), 0);
+  const c = new Conversation(agent({ sessionManager: { getBranch: () => branch } }), 0, policy);
   try {
     const d = c.snapshot();
     assert.equal(d.title, 'first message');

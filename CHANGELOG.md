@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.0 — Tool presets and development mode
+
+- Offer `configured`, `chat-only`, `read-only`, `default` (read/bash/edit/write) and `full` (all seven built-ins). Show the tool names and mark presets that require a coding-enabled CLI. The same startup ceiling is enforced by the server and SDK; no browser action enables coding mode.
+- `configured` uses Pi's resolved `defaultTools` at workspace startup, limited to Desk's permitted built-ins. With no setting, a coding instance starts with the four development tools; a restricted instance keeps its four reading tools. Remember the explicit selection during the session even when two presets resolve to identical tools. Inspecting the menu does not create a session; changing only the native tool preset does not write to the terminal's transcript.
+
 ## 0.7.1 — Simplify native session controls
 
 - Remove the persistent handoff buttons from the composer and turn rail. Refresh a native record or make an independent copy from the session row’s `⋯` menu. Opening the current row’s menu leaves its stream, revision and draft alone.

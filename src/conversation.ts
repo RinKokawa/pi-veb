@@ -2,7 +2,8 @@ import type { AgentSession, AgentSessionEvent } from '@earendil-works/pi-coding-
 import type { ChatLine, Controls, Detail, ImageInput, Info, Summary, Update } from './protocol.js';
 import { errorText, Fault } from './fault.js';
 import { modelCard } from './inventory.js';
-import type { HistoryTree, ToolField } from './protocol.js';
+import type { HistoryTree, ToolField, ToolPreset } from './protocol.js';
+import { resolvePreset, type ToolPolicy } from './tool-presets.js';
 
 import { entryLine, lineOf, lineLabel } from './transcript.js';
 export function sessionTitle(name?: string, first?: string): string {
@@ -20,19 +21,27 @@ export class Conversation {
   private stopping = false;
   private titleAbort?: AbortController;
   private changing = false;
+  // The selection is explicit: configured can resolve to the same names as any other preset.
+  private preset: ToolPreset = 'configured';
   private listeners = new Set<(event: Update) => void>();
   private unsubscribe: () => void;
 
   constructor(
     private agent: AgentSession,
     private updated: number,
-    private allowed: string[] = [],
+    private policy: ToolPolicy,
     private browserId = agent.sessionId,
   ) {
+    this.applyPreset('configured');
     this.loadBranch();
     this.unsubscribe = agent.subscribe((event) => this.onEvent(event));
   }
 
+  private applyPreset(value: unknown) {
+    const option = resolvePreset(this.policy, value);
+    this.agent.setActiveToolsByName([...option.tools]);
+    this.preset = option.id;
+  }
   private loadBranch() {
     this.lines = [];
     this.first = undefined;
@@ -81,14 +90,13 @@ export class Conversation {
     if (e.id === leaf && e.message.role === 'user')
       throw new Fault(409, '当前叶节点就是这条提示，请创建副本。');
     this.changing = true;
-    const active = this.agent.getActiveToolNames().filter((n) => this.allowed.includes(n));
     try {
       const result = await this.agent.navigateTree(e.id, { summarize: false });
       if (result.cancelled) throw new Fault(409, '未切换分支。');
       // The SDK's branch pointer alone is in-memory; an inert entry pins the selected
       // branch across reloads and full copies without adding anything to the model context.
       this.agent.sessionManager.appendCustomEntry('pi-vue-desk.navigation', {});
-      this.agent.setActiveToolsByName(active);
+      this.applyPreset(this.preset);
       this.error = null;
       this.partial = '';
       this.loadBranch();
@@ -156,16 +164,10 @@ export class Conversation {
     };
   }
   snapshot(): Detail {
-    const model = this.agent.model,
-      active = this.allowed.length ? this.agent.getActiveToolNames() : [];
-    const preset = !active.length
-      ? 'none'
-      : this.allowed.every((t) => active.includes(t))
-        ? 'configured'
-        : 'read-only';
+    const model = this.agent.model;
     return {
       ...this.summary(),
-      preset,
+      preset: this.preset,
       model: model ? `${model.provider}/${model.id}` : null,
       thinking: this.agent.thinkingLevel ?? 'off',
       messages: this.lines.slice(),
@@ -252,7 +254,7 @@ export class Conversation {
       levels: this.agent.getAvailableThinkingLevels(),
       tools: this.agent
         .getAllTools()
-        .filter((t) => this.allowed.includes(t.name))
+        .filter((t) => this.policy.allowed.includes(t.name))
         .map((t) => {
           const schema = t.parameters as {
             required?: string[];
@@ -283,15 +285,8 @@ export class Conversation {
         const level = this.agent.getAvailableThinkingLevels().find((l) => l === value);
         if (!level) throw new Fault(400, '当前模型不支持该推理级别。');
         this.agent.setThinkingLevel(level, { persist: false });
-      } else if (kind === 'tools' && (value === 'configured' || value === 'read-only' || value === 'none')) {
-        this.agent.setActiveToolsByName(
-          value === 'none'
-            ? []
-            : value === 'configured'
-              ? this.allowed
-              : this.allowed.filter((n) => ['read', 'ls', 'grep', 'find'].includes(n)),
-        );
-      } else throw new Fault(400, '未知会话设置。');
+      } else if (kind === 'tools') this.applyPreset(value);
+      else throw new Fault(400, '未知会话设置。');
       this.emit({ type: 'snapshot', data: this.snapshot() });
     } finally {
       this.changing = false;

@@ -702,6 +702,33 @@ code {
   width: 100%;
   justify-content: space-between;
 }
+.pick-row.preset-row {
+  display: grid;
+  grid-template-columns: 14px 1fr auto;
+  justify-content: start;
+  gap: 2px 7px;
+  padding: 5px 8px;
+  height: auto;
+  text-align: left;
+}
+.preset-mark svg {
+  width: 12px;
+  height: 12px;
+}
+.preset-purpose,
+.preset-row small,
+.preset-tip {
+  font-size: 11px;
+  color: var(--sub);
+}
+.preset-row small {
+  grid-column: 2 / -1;
+  white-space: normal;
+}
+.preset-tip {
+  margin: 5px 6px 2px;
+  line-height: 1.5;
+}
 .folder-path {
   margin: 6px 0;
 }

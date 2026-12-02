@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import lockfile from 'proper-lockfile';
 import { Fault } from './fault.js';
 import { PiLibrary, transcriptWindow } from './library.js';
+import { resolvePreset } from './tool-presets.js';
 /** Tabs share this channel, not an idle SDK writer. Every handoff starts from the disk branch. */
 export class NativeHandoff {
     library;
@@ -92,6 +93,22 @@ export class NativeHandoff {
         finally {
             await temp.close();
         }
+    }
+    async selectTools(revision, value) {
+        const choice = resolvePreset(this.store.policy, value);
+        if (this.turn)
+            throw new Fault(409, '请等待当前操作结束。');
+        const epoch = this.epoch;
+        const r = await this.library.record(this.id, this.project);
+        if (this.turn || this.epoch !== epoch || r.revision !== revision)
+            throw new Fault(409, '原会话已变化，请刷新后再选择工具。');
+        if (r.readOnlyReason)
+            throw new Fault(r.size > 64 * 1024 * 1024 ? 413 : 409, r.readOnlyReason);
+        // Tool selection belongs to this Desk channel; no need to open a writer on the terminal's file.
+        this.source = r;
+        this.preset = choice.id;
+        this.epoch++;
+        await this.publishIdle();
     }
     write(revision, fn, earlyAck = false) {
         if (this.turn)

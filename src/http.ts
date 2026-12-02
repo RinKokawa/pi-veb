@@ -351,7 +351,8 @@ export async function startDesk(options: {
     if (action === 'controls' && req.method === 'GET') return json(res, 200, await read((c) => c.controls()));
     if (action === 'controls' && req.method === 'PATCH') {
       const { kind, value, revision } = await body(req);
-      await write(revision, (c) => c.configure(kind, value));
+      if (native && kind === 'tools') await native.selectTools(revision, value);
+      else await write(revision, (c) => c.configure(kind, value));
       return json(res, 200, { ok: true });
     }
     if (action === 'system' && req.method === 'GET')
