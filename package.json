@@ -32,6 +32,7 @@
     "dist",
     "docs/workbench.md",
     "README.md",
+    "README.zh-CN.md",
     "LICENSE",
     "CHANGELOG.md"
   ],

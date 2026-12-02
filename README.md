@@ -1,41 +1,43 @@
 # Pi Veb
 
-用 Vue 3 构建的 [Pi](https://pi.dev/) 网页开发工作台。在浏览器里继续已有会话、查看项目文件或使用开发工具。同一个包提供 Pi 扩展 `/veb` 和独立命令 `pi-veb`。不需要另外启动 Vite 或配置数据库。
+**English** | [简体中文](./README.zh-CN.md)
 
-## 项目来源与设计取向
+Pi Veb is a local web workbench for the [Pi coding agent](https://pi.dev/), built with Vue 3. Pick up a terminal conversation in your browser, browse project files, or let Pi edit code in a project you trust. One package provides both the `/veb` Pi extension command and the `pi-veb` CLI. You don't need a separate Vite server or database.
 
-Pi Veb 的界面布局、会话续写和工具预设参考了 [Pi Web（agegr/pi-web）](https://github.com/agegr/pi-web) 的设计与实现。感谢 Pi Web 提供了可供对照的工作台。Pi Veb 使用 Vue 3 独立实现，不是 Pi Web 的 fork。
+## Origins and design
 
-在此基础上，我们希望给不同的使用习惯和设计方案留出更大的空间。**改善使用体验本身就值得一个 PR**：让长会话更容易读、让键盘用户少按一次 Tab、让手机上的发送按钮更好点，都不必附带新功能才值得讨论。与 Pi Web 的交互不同，不会成为我们拒绝一个方案的理由。
+Pi Veb draws on the design and implementation of [Pi Web (agegr/pi-web)](https://github.com/agegr/pi-web), especially its workspace layout, session handoff, and tool presets. We're grateful for that reference. Pi Veb is an independent Vue 3 implementation, not a fork of Pi Web.
 
-欢迎通过 [Issue](https://github.com/RinKokawa/pi-veb/issues) 或 PR 告诉我们：你在什么场景下想做什么、哪一步不顺、怎样改会更好。不必先写代码；一段操作描述、前后截图或交互草图都可以。评审会看改动是否解决了这个问题，以及它会怎样影响其他人的用法。
+**A better user experience is reason enough for a pull request.** Making a long conversation easier to read, saving a keyboard user one Tab press, or making Send easier to tap on a phone doesn't need to come with a new feature. A design won't be turned down just because Pi Web does it differently.
 
-## 在 Pi 里打开
+You don't need to write code to contribute. [Open an issue](https://github.com/RinKokawa/pi-veb/issues) or a PR and tell us what you were trying to do, where you got stuck, and what would help. A short walkthrough, a before-and-after screenshot, or a sketch is enough to start. We review proposals by how well they solve that problem and how they affect people who use the workbench differently.
 
-需要 **Node.js ≥ 22.19**；已测试 `@earendil-works/pi-coding-agent@1.7.0`。先在 Pi 终端用 `/login` 配置凭据，在 `/model` 中选择模型并保存为默认值。已配置的兼容服务也可通过 Pi 的 `models.json` 使用。
+## Open Pi Veb from Pi
+
+Requires **Node.js 22.19 or later**. Tested with `@earendil-works/pi-coding-agent@1.7.0`. In Pi, use `/login` to set up your provider, then choose and save a default model with `/model`. Compatible providers configured in Pi's `models.json` also work.
 
 ```sh
 pi install git:github.com/RinKokawa/pi-veb
 ```
 
-重启 Pi，或在当前终端执行 `/reload`，然后输入：
+Restart Pi or run `/reload`, then use one of these commands:
 
-| Pi 命令 | 用途 |
+| Command | What it does |
 | --- | --- |
-| `/veb` | 在默认浏览器打开当前工作目录的 Pi Veb；重复执行复用同一实例 |
-| `/veb url` | 只在终端显示私有链接，不唤起浏览器 |
-| `/veb projects url` | 允许切换到本机其他 Pi 历史项目；只给链接，不弹浏览器 |
-| `/veb stop` | 停止工作台，不退出 Pi |
+| `/veb` | Open the current workspace in your default browser. Run it again to reuse the same instance. |
+| `/veb url` | Print the private link without opening a browser. |
+| `/veb projects url` | Make other projects in your local Pi history available and print the link. |
+| `/veb stop` | Stop the workbench without quitting Pi. |
 
-从 Pi Vue Desk 升级：旧命令 `/vue-desk` 和 `pi-vue-desk` 仍可用。数据目录、环境变量和端口不变，已有会话无需迁移。
+**Coming from Pi Vue Desk?** `/vue-desk` and `pi-vue-desk` still work. The data directory, environment variable, and default port haven't changed; no migration is needed. The npm package name is `pi-veb`. Git installation works independently of npm publication; once published, the npm install command is `pi install npm:pi-veb`.
 
-**在终端和网页之间接着聊，不必建副本。** 等终端这一轮结束，在 Desk 侧栏点开同一项目的 Pi 历史，直接输入下一句。回复保存在原 `.jsonl`，Pi 会话 ID 不变。回终端时用 `pi --resume` 重新打开那条记录；再回网页，点侧栏会话行的 `⋯ → 刷新记录` 即可看到终端的新消息。只想试另一条思路时，在同一菜单选「创建独立副本」。
+### Continue a terminal session in the browser
 
-两端共享的是保存的会话，不是正在运行的终端进程。**一次只用一端发送**；终端也需要重新加载，不能从旧上下文直接发送。网页发现记录已变化会保留草稿，让你查看后再发。只浏览不会改写聊天，也不会调用模型。终端切换会话、重载或退出时，扩展会关闭自己启动的服务；需要服务独立于终端时用下方 CLI。
+Wait for the terminal turn to finish, open the same session in the project's sidebar, and send your next message. The reply goes into the original `.jsonl` file with the same Pi session ID. To switch back, reopen that session with `pi --resume`. After another terminal turn, use the session row's `⋯` menu to refresh the record in the browser. To try another direction without changing the original, create an independent copy from that menu instead.
 
-npm 包名为 `pi-veb`。**Git 安装不依赖 npm 上是否已发布此项目**。待公共 npm 发布后，也可用 `pi install npm:pi-veb` 安装。
+The two clients share a **saved session**, not a live terminal process. **Send from only one client at a time.** Reload before sending from the terminal. If the file has changed, Pi Veb keeps your draft and asks you to review the latest messages rather than resending automatically. Browsing alone doesn't write to the transcript or call a model. The extension closes its server when Pi switches sessions, reloads, or exits. Use the standalone CLI if you want the server to stay up independently.
 
-## 不开 Pi 终端，独立运行
+## Run without a Pi terminal
 
 ```sh
 git clone https://github.com/RinKokawa/pi-veb.git
@@ -44,48 +46,57 @@ npm ci
 npm start -- --cwd "/path/to/your/project"
 ```
 
-- CLI 和 Pi 扩展都默认监听 **`http://127.0.0.1:35844`**。固定的是端口，不是访问密钥：请用启动时给出的 `#key=…` 链接。CLI 不加 `--open` 只打印链接。端口被占用会报错，不换端口、不关闭已有进程。
-- 覆盖顺序：CLI 的 `--port <端口>` > 环境变量 `PI_VUE_DESK_PORT`（CLI / 扩展通用，在启动进程前设置）> `35844`。只有显式指定 `0` 才请求临时空闲端口。
-- **同一工作台里开发，不用另开端口。** 部署跨项目 CLI 时，`--coding-project <项目绝对目录>` 可重复指定。在这些项目的原会话或 Desk 会话里直接选 `default` / `full`，文件面板也可上传、新建文件夹。目录必须已能通过正常项目选择进入；此参数不导入历史，不把同名项目、子项目或关联 worktree 一并设为开发项目。
-- 未指定开发项目时，CLI 默认只启用 `read`、`ls`、`find`、`grep`；扩展启动的 Desk 仍是只读工具模式。单独的 `--coding` 则给**所有可选项目**开开发能力，不可和 `--coding-project` 混用。这控制哪个会话可用工具，**不是文件系统沙箱**：`bash` 和文件工具以本机账号运行。
-- 可从项目选择器打开启动目录中的子项目。独立启动时显式加 `--pi-projects` 才会开放本机 Pi 历史中其他项目的记录和文件，请勿把这种实例的链接分享出去。
-- `Ctrl+C` 关闭独立服务。同一配置名下，一个工作目录只允许一个 Desk 实例写入。要同时试用新版本而不碰已有实例，可指定 `--profile preview --port 0` 使用独立的 Desk 记录和临时端口；`--profile` 不复制或隔离原生 Pi 记录，也不改变模型凭据。
+- Both entry points listen on **`http://127.0.0.1:35844`** by default. Open the full link printed at startup, including `#key=…`. The CLI only opens a browser if you pass `--open`. If the port is taken, Pi Veb exits rather than switching ports or stopping another process.
+- Port precedence is CLI `--port` → `PI_VUE_DESK_PORT` → `35844`. Set the environment variable before starting the CLI or extension. Pass `0` explicitly to request an unused port.
+- By default, sessions have only `read`, `ls`, `find`, and `grep`. The extension always starts in this mode. To enable development tools in the CLI for a particular project, pass `--coding-project "/absolute/path/to/project"`. Repeat it for each trusted project. This enables the `default` and `full` presets, uploads, and folder creation in those projects, not in sibling worktrees or every project in your history. The flag grants tools; it doesn't add projects to the list.
+- `--coding` enables development tools in **every available project** and cannot be combined with `--coding-project`. **Tool permissions are not a filesystem sandbox:** `bash` and file tools run as your OS user.
+- The project picker can open subprojects under the startup directory. Pass `--pi-projects` to also expose sessions and files from other projects in your local Pi history. Keep that instance's link private.
+- Press `Ctrl+C` to stop the standalone server. Only one instance per profile can write to a given workspace store. To try another version alongside it, use `--profile preview --port 0`. Profiles separate Pi Veb's own transcripts, not native Pi sessions or model credentials.
 
-## 使用体验
+## Using the workbench
 
-- 桌面使用紧凑工作台：左侧侧栏上半区切换会话、下半区浏览文件。桌面默认宽 260 px、宽屏 308 px，侧栏边缘和文件区分隔线都可以拖动、用方向键调整或双击复原；36 px 顶栏展开完整历史、生成标题、Agents、系统提示、工具定义和调试。侧栏直接列出所有已授权项目：展开项目不会切换聊天，点会话才切换。`Ctrl/⌘ + K` 按项目名、路径或会话标题跨项目搜索，时钟键切换跨项目日期视图。
-- 项目旁 `+` 在该工作目录打开空白输入页，不立即创建记录。`⋯` 可置顶、改显示名、调整顺序、在文件区或新标签打开。置顶、显示名和排序保存在 Desk 的配置中；不会改目录名或会话标题。
-- 文件区路径按钮和空白输入框上方共用可搜索的项目选择器。主仓与 linked worktree 的根目录**均已授权**时会归到同一组，点会话仍回到它自己的 checkout。只切换已有 checkout，不创建或删除 worktree。
-- 空白会话的输入框居中，开始对话后固定到底部；用户消息靠右，Pi 回复使用 Markdown。从左下角「设置」调整主题、字体、宽度、发送键、引用和消息显示。手机用会话/文件标签及分级设置页。
-- 聊天按实际记录呈现：每次工具调用和它的结果只出现一张卡；有最终回答时可折叠处理过程，仍可定位原消息。显示模型、压缩前 Token 数、每步和整条活动分支的已记录用量；没有数据不编数字。思考块只显示存在，不传正文或签名。
-- 最近列表以用户/助手消息时间分组，带各组条数。只读识别同一 Pi 配置中已有的 Pi Web 归档时间，只应用到已授权的原记录；可以在 Desk 单独恢复，不写回 Pi Web。Desk 自己的会话仍保留。
-- 流式对话、停止生成、标题搜索和排序、完整历史定位、同会话历史分支切换、提示回填草稿、消息复制、独立分叉及 Markdown 导出。切换会话或关闭标签不会停止后台生成。
-- 左侧文件树支持搜索和连续选取文件，右侧标签支持源码/换行、Markdown、CSV/TSV、位图、PDF 翻页、DOCX 正文和 Git 差异。文本限 192 KiB，下载与二进制预览限 16 MiB。文件浏览不跟随链接，排除隐藏文件、依赖目录和常见密钥文件。具有开发权限的项目可新建目录/上传文件，不覆盖同名文件。
-- 输入 `/` 选择命令、`@` 引用项目路径、`#` 将另一会话的有限摘录放入草稿（不会自动发送）。可附加文本或 PNG/JPEG/WebP；图片合计最多 2 MiB，需要模型支持图像。
-- 输入框扳手列出五档及各自工具：`configured`（启动配置）、`chat-only`（仅聊天）、`read-only`（read / grep / find / ls）、`default`（read / bash / edit / write）、`full`（全部七项）。后两档在开发项目里直接可选；只读项目会标明不可用，不会把开发档悄悄降为只读。`configured` 取工作区打开时 Pi 解析的 `defaultTools` 与实例允许工具的交集；未设置时，只读实例用四个读取工具，开发实例用 `default` 的四个工具。
-- 会话内切换已配置的模型和推理级别，查看当前系统提示词、工具定义、上下文和费用。手动压缩需要确认并会调用模型。设置的六个栏目是常规、模型、技能、子代理、插件与 MCP；后四项读取配置与定义，不执行、安装或连接。
-- 功能对照与尚未实现的部分见 [工作台功能与边界](./docs/workbench.md)。
-- 标签标题取**自定义会话名**，未命名时取**首条用户消息**，不用目录名。只有可见且聚焦的长标题每 350 ms 滚动；短标题、后台标签及系统「减少动态效果」模式均保持静止。用「新标签打开」为另一个会话留出独立标签。
-- 新建的 Desk 会话和显式副本继续存在 Pi 配置目录的 `pi-vue-desk/sessions/<工作目录哈希>/` 下；续写原生历史则使用 Pi 自己 `sessions/` 下原有的 JSONL，不迁移、不复制。不会修改项目文件夹来保存聊天。文本草稿按项目与会话保存在该浏览器标签的 `sessionStorage`，附件只放在内存。
+**Projects and navigation.** The sidebar puts sessions above the file tree. Expand a project without leaving the current conversation, or use `Ctrl/⌘ + K` to search by project name, path, or session title. The clock button groups sessions across projects by message date and shows each group's count. Pi Veb can read existing Pi Web archive timestamps for authorized sessions; restoring a row locally doesn't change Pi Web. Drag the sidebar edge or file divider to resize it, use the arrow keys for finer control, or double-click to reset.
 
-## 访问与隐私
+Use `+` beside a project to open a blank composer without creating a record. The `⋯` menu lets you pin, rename for display, reorder, or open a project in the file pane or a new tab. These preferences don't rename directories or sessions. The file pane and blank composer share a searchable project picker. A repository and its linked worktrees are grouped only when both roots are authorized; each session still opens in its own checkout. The picker doesn't create or remove worktrees.
 
-启动链接 `http://127.0.0.1:<port>/#key=…` 是本次运行的**访问凭证**，请不要分享、贴进 issue、反向代理或暴露到公网。密钥不会随首次页面请求发送；网页读取后移除 URL 片段，在当前标签的 `sessionStorage` 中暂存它。每次服务启动都会换一个新密钥。
+**Conversations.** Replies stream as Markdown. Each tool call and its result share one card. After a final answer arrives, you can collapse the steps and still jump to the original message. Inspect the recorded model, token count before compaction, and usage per step or active branch. Missing figures aren't estimated; reasoning blocks indicate presence without exposing their text or signatures. You can stop generation, search or sort titles, navigate history, switch branches, restore a prompt to a draft, copy messages, fork, or export Markdown. Switching sessions or closing a tab doesn't stop a running turn.
 
-浏览器只访问本地服务，模型请求由本机 Pi 发给你选择的提供方。连接提供方的凭据由 Pi 管理，不需要在网页中输入；Desk 也不渲染模型思考块。它也**不自动加载终端或项目的扩展、技能、MCP 和提示词**；目前不支持仅由其他扩展注册的模型。聊天记录、模型输入和工具输出可能包含工作目录的敏感信息。
+**Files and input.** Search the file tree and open multiple files in tabs. Preview source with line wrapping, Markdown, CSV/TSV, images, paginated PDFs, DOCX text, and Git diffs. Text previews are limited to 192 KiB; downloads and binary previews to 16 MiB. The browser doesn't follow filesystem links and excludes hidden files, dependency directories, and common credential files. In development-enabled projects, you can create folders and upload files without overwriting existing ones. In the composer, use `/` for commands, `@` for project paths, and `#` to insert a bounded excerpt from another session into the draft without sending it. Attach text or PNG/JPEG/WebP images; images require model support and have a combined 2 MiB limit.
 
-## 开发和验证
+**Tools and settings.** The wrench beside the composer shows what the current session can use:
+
+| Preset | Tools |
+| --- | --- |
+| `configured` | The workspace's `defaultTools`, limited to what the instance allows. If unset, uses the four reading tools in read-only projects or the four `default` tools in development projects. |
+| `chat-only` | No tools. |
+| `read-only` | `read`, `grep`, `find`, `ls` |
+| `default` | `read`, `bash`, `edit`, `write` |
+| `full` | All seven tools. |
+
+`default` and `full` are disabled in read-only projects, never silently downgraded. You can change the session model and reasoning level, inspect the system prompt, tools, context, and recorded costs, or explicitly confirm a model call for manual compaction. Settings cover general preferences, models, skills, subagents, plugins, and MCP. The last four display configuration; they don't execute packages, install plugins, or connect to servers.
+
+**Layout and storage.** The empty composer is centered and moves to the bottom once a conversation begins. Settings in the lower-left corner control theme, font, content width, send key, quotes, and message display. On phones, sessions and files have separate tabs. Browser tabs use the custom session name or first user message, not the directory name. Only a focused, visible tab scrolls a long title (every 350 ms); reduced-motion mode keeps it still. Open a session in a new tab for an independent view.
+
+Pi Veb sessions and explicit copies stay under `pi-vue-desk/sessions/<workspace-hash>/` in Pi's configuration directory (or the corresponding profile). Native sessions continue in Pi's original JSONL files. No chat files are added to your project. Text drafts are kept per project and session in the tab's `sessionStorage`; attachments stay in memory. See [Workbench features and limitations (Chinese)](./docs/workbench.md) for the detailed comparison with Pi Web.
+
+## Access and privacy
+
+The startup link `http://127.0.0.1:<port>/#key=…` is an **access credential**. Don't share it, paste it into issues, reverse-proxy the service, or expose it publicly. The fragment isn't sent with the initial HTTP request. The page reads the key, removes the fragment, and keeps the key in that tab's `sessionStorage`. Each restart generates a new key.
+
+The browser talks only to the local server. Pi sends model requests to your chosen provider and manages provider credentials; you don't enter them in the web page. Pi Veb doesn't automatically load extensions, skills, MCP servers, or prompts from your terminal or project. Models registered only by other extensions aren't currently supported. Transcripts, model inputs, and tool output may contain sensitive workspace data.
+
+## Development and verification
 
 ```sh
 npm ci
 npm run typecheck
-npm test                        # 构建、真实 SDK + 本机模拟模型、CLI / HTTP / 持久化测试
+npm test                        # Build and test the SDK, CLI, HTTP API, and persistence with a local model fixture
 npx playwright install chromium
-npm run test:browser            # Vue 端到端；可选 DESK_BROWSER_CHANNEL=msedge 或 chrome
-npm run test:package            # 打包 -> 临时本地 registry -> pi install npm:... -> RPC 调用 /veb
-npm pack                        # 生成 pi-veb-0.8.2.tgz
+npm run test:browser            # Vue end-to-end tests; optionally set DESK_BROWSER_CHANNEL=msedge or chrome
+npm run test:package            # Pack, install from a temporary registry via Pi, and invoke /veb over RPC
+npm pack                        # Produce pi-veb-0.8.2.tgz
 ```
 
-`web/` 是 Vue 界面，`src/` 是 Node 服务、SDK 适配、CLI 和扩展入口，`test/` 是测试。`dist/` 有意提交：Pi 从 Git 安装时不会安装前端构建工具，检出即可使用。发布包只包含运行产物、说明、许可证和变更记录。扩展使用 Pi 宿主提供的 SDK；单独通过 npm 安装 CLI 时则使用 peer dependency。测试配置与真实 Pi 配置隔离，不使用付费模型。
+`web/` contains the Vue client; `src/` contains the Node server, SDK adapter, CLI, and extension; `test/` contains the tests. Built files in `dist/` are committed so Git installs work without frontend build tools. The extension uses the Pi host's SDK; the standalone CLI uses its peer dependency. Tests run with isolated Pi configuration and don't call paid models.
 
-[MIT License](./LICENSE) · [前端依赖许可证](./dist/public/third-party.txt)
+[MIT License](./LICENSE) · [Third-party frontend licenses](./dist/public/third-party.txt)
