@@ -176,7 +176,7 @@ export async function startDesk(options: {
       json(res, err instanceof Fault ? err.status : 500, {
         error: err instanceof Fault ? err.message : 'Desk could not complete the request.',
       });
-      if (!(err instanceof Fault)) console.error('Pi Vue Desk:', errorText(err));
+      if (!(err instanceof Fault)) console.error('Pi Veb:', errorText(err));
     });
   });
   async function handle(req: IncomingMessage, res: ServerResponse) {

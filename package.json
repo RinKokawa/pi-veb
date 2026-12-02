@@ -1,7 +1,7 @@
 {
-  "name": "pi-vue-desk",
-  "version": "0.8.1",
-  "description": "A local Vue workspace for Pi agent sessions, as a CLI and Pi extension.",
+  "name": "pi-veb",
+  "version": "0.8.2",
+  "description": "A local web workbench for Pi coding sessions, built with Vue. Includes a CLI and Pi extension.",
   "type": "module",
   "license": "MIT",
   "author": "RinKokawa",
@@ -20,6 +20,7 @@
     "node": ">=22.19.0"
   },
   "bin": {
+    "pi-veb": "dist/cli.js",
     "pi-vue-desk": "dist/cli.js"
   },
   "pi": {

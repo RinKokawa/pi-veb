@@ -35,7 +35,7 @@ export class ApiError extends Error {
   }
 }
 async function request(path: string, options: RequestInit = {}, scope?: string) {
-  if (!token) throw new ApiError(401, '请从终端用带有 #key 的完整 Desk 链接打开。');
+  if (!token) throw new ApiError(401, '请从终端用带有 #key 的完整 Pi Veb 链接打开。');
   const project = scope ?? new URL(location.href).searchParams.get('project');
   const res = await fetch(`/api/${path}`, {
     ...options,
@@ -67,7 +67,7 @@ export async function updates(id: string, signal: AbortSignal, receive: (value: 
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) throw new Error('与 Desk 的连接已断开。');
+      if (done) throw new Error('与 Pi Veb 的连接已断开。');
       tail += value;
       let end;
       while ((end = tail.indexOf('\n')) !== -1) {

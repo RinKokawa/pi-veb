@@ -70,7 +70,7 @@ defineExpose({ startSearch, revealFiles });
 <template>
   <aside class="sidebar" aria-label="项目导航">
     <header class="side-top">
-      <strong>Pi Vue Desk</strong
+      <strong>Pi Veb</strong
       ><button aria-label="新建会话" title="新建会话" :disabled="creating || !root" @click="emit('create')">
         <Plus />新建</button
       ><button

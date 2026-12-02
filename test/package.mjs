@@ -49,7 +49,7 @@ async function registryForTarballs(base) {
   return { url, close };
 }
 
-test('packed npm install -> Pi discovers /vue-desk -> command serves Vue and starts an SDK session', { timeout: 120000 }, async t => {
+test('packed npm install -> Pi discovers /veb and its compatibility alias -> command serves Vue and starts an SDK session', { timeout: 120000 }, async t => {
   const f = await fixture(t), registry = await registryForTarballs(f.base);
   const npmrc = join(f.base, 'empty.npmrc'); await writeFile(npmrc, '');
   const env = { ...process.env, PI_VUE_DESK_PORT: '0', npm_config_registry: registry.url, npm_config_userconfig: npmrc, npm_config_cache: join(f.base, 'npm-cache'), NO_PROXY: '127.0.0.1,localhost' };
@@ -58,9 +58,9 @@ test('packed npm install -> Pi discovers /vue-desk -> command serves Vue and sta
   let rpc, exited;
   try {
     const version = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).version;
-    const spec = `npm:pi-vue-desk@${version}`;
+    const spec = `npm:pi-veb@${version}`;
     await run(process.execPath, [pi, 'install', spec], { env, cwd: f.cwd, windowsHide: true, timeout: 45000 });
-    assert.match((await run(process.execPath, [pi, 'list'], { env, cwd: f.cwd, windowsHide: true })).stdout, /npm:pi-vue-desk@/);
+    assert.match((await run(process.execPath, [pi, 'list'], { env, cwd: f.cwd, windowsHide: true })).stdout, /npm:pi-veb@/);
     rpc = spawn(process.execPath, [pi, '--mode', 'rpc', '--no-session'], { env, cwd: f.cwd, windowsHide: true, stdio: 'pipe' });
     exited = once(rpc, 'exit');
     const events = []; let stderr = '';
@@ -71,12 +71,13 @@ test('packed npm install -> Pi discovers /vue-desk -> command serves Vue and sta
     send({ id: 'discover', type: 'get_commands' });
     const commands = await get(e => e.id === 'discover');
     assert.ok(commands.data?.commands.some(c => c.name === 'vue-desk'), stderr || 'Extension not loaded');
-    send({ type: 'prompt', message: '/vue-desk url' });
+    assert.ok(commands.data.commands.some(c => c.name === 'veb'));
+    send({ type: 'prompt', message: '/veb url' });
     const event = await get(e => e.type === 'extension_ui_request' && e.method === 'notify');
     const url = event.message.match(/http:\/\/127\.0\.0\.1:\d+\/#key=[\w-]+/)?.[0];
     assert.ok(url, event.message);
     if (process.env.DESK_VERIFY_DEFAULT_PORT === '1') assert.equal(new URL(url).port, '35844');
-    assert.match(await (await fetch(new URL(url).origin)).text(), /Pi Vue Desk/);
+    assert.match(await (await fetch(new URL(url).origin)).text(), /<title>Pi Veb<\/title>/);
     const api = client({ url });
     const s = await ok(await api('sessions', 'POST', {}), 201);
     assert.equal((await ok(await api(`sessions/${s.id}`))).model, 'desk-fixture/desk-test');

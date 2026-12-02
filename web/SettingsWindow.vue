@@ -54,7 +54,7 @@ const models = ref<ModelCard[]>([]),
   docState = ref('');
 const notes: Record<ResourceKind, string> = {
   skills: '只读查看指令。插入草稿不会执行技能或发送消息。',
-  agents: '显示全局与项目的子代理配置；Desk 不会启动这些代理。',
+  agents: '显示全局与项目的子代理配置；Pi Veb 不会启动这些代理。',
   plugins: '显示已声明的 Pi 软件包。安装、启停与更新由 Pi 终端管理。',
   mcp: '显示本地 MCP 配置，不启动进程或连接服务器；不展示鉴权、环境变量和命令参数。',
 };
@@ -359,7 +359,7 @@ onUnmounted(() => {
     <div v-else class="config-page">
       <div class="config-note">
         <span>{{
-          tab === 'models' ? '已认证的聊天模型。模型选择作用于 Desk 会话，不改 Pi 的全局配置。' : notes[tab]
+          tab === 'models' ? '已认证的聊天模型。模型选择作用于工作台会话，不改 Pi 的全局配置。' : notes[tab]
         }}</span
         ><button title="刷新列表" aria-label="刷新列表" @click="rev++"><RotateCcw /></button>
       </div>

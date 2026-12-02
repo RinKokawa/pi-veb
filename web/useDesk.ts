@@ -36,7 +36,7 @@ export function useDesk() {
   const session = ref<Detail | null>(null),
     native = computed(() => id.value.startsWith('pi-'));
   const title = computed(
-    () => session.value?.title ?? rows.value.find((s) => s.id === id.value)?.title ?? 'Pi Vue Desk',
+    () => session.value?.title ?? rows.value.find((s) => s.id === id.value)?.title ?? 'Pi Veb',
   );
   const notice = ref(''),
     connection = ref(''),

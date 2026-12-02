@@ -1,6 +1,6 @@
-# Pi Vue Desk
+# Pi Veb
 
-一个独立的 Vue 3 本地网页客户端，用来在浏览器里和 [Pi](https://pi.dev/) 对话。同一个包提供 Pi 扩展 `/vue-desk` 和独立命令 `pi-vue-desk`。不需要另外启动 Vite 或配置数据库。
+用 Vue 3 构建的 [Pi](https://pi.dev/) 网页开发工作台。在浏览器里继续已有会话、查看项目文件或使用开发工具。同一个包提供 Pi 扩展 `/veb` 和独立命令 `pi-veb`。不需要另外启动 Vite 或配置数据库。
 
 ## 在 Pi 里打开
 
@@ -14,16 +14,18 @@ pi install git:github.com/RinKokawa/pi-vue-desk
 
 | Pi 命令 | 用途 |
 | --- | --- |
-| `/vue-desk` | 在默认浏览器打开当前工作目录的 Desk；重复执行复用同一实例 |
-| `/vue-desk url` | 只在终端显示私有链接，不唤起浏览器 |
-| `/vue-desk projects url` | 允许切换到本机其他 Pi 历史项目；只给链接，不弹浏览器 |
-| `/vue-desk stop` | 停止这个 Desk，不退出 Pi |
+| `/veb` | 在默认浏览器打开当前工作目录的 Pi Veb；重复执行复用同一实例 |
+| `/veb url` | 只在终端显示私有链接，不唤起浏览器 |
+| `/veb projects url` | 允许切换到本机其他 Pi 历史项目；只给链接，不弹浏览器 |
+| `/veb stop` | 停止工作台，不退出 Pi |
+
+从 Pi Vue Desk 升级：旧命令 `/vue-desk` 和 `pi-vue-desk` 仍可用。数据目录、环境变量和端口不变，已有会话无需迁移。
 
 **在终端和网页之间接着聊，不必建副本。** 等终端这一轮结束，在 Desk 侧栏点开同一项目的 Pi 历史，直接输入下一句。回复保存在原 `.jsonl`，Pi 会话 ID 不变。回终端时用 `pi --resume` 重新打开那条记录；再回网页，点侧栏会话行的 `⋯ → 刷新记录` 即可看到终端的新消息。只想试另一条思路时，在同一菜单选「创建独立副本」。
 
 两端共享的是保存的会话，不是正在运行的终端进程。**一次只用一端发送**；终端也需要重新加载，不能从旧上下文直接发送。网页发现记录已变化会保留草稿，让你查看后再发。只浏览不会改写聊天，也不会调用模型。终端切换会话、重载或退出时，扩展会关闭自己启动的服务；需要服务独立于终端时用下方 CLI。
 
-npm 包名为 `pi-vue-desk`。**Git 安装不依赖 npm 上是否已发布此项目**。待公共 npm 发布后，也可用 `pi install npm:pi-vue-desk` 安装。
+npm 包名为 `pi-veb`。**Git 安装不依赖 npm 上是否已发布此项目**。待公共 npm 发布后，也可用 `pi install npm:pi-veb` 安装。
 
 ## 不开 Pi 终端，独立运行
 
@@ -72,8 +74,8 @@ npm run typecheck
 npm test                        # 构建、真实 SDK + 本机模拟模型、CLI / HTTP / 持久化测试
 npx playwright install chromium
 npm run test:browser            # Vue 端到端；可选 DESK_BROWSER_CHANNEL=msedge 或 chrome
-npm run test:package            # 打包 -> 临时本地 registry -> pi install npm:... -> RPC 调用 /vue-desk
-npm pack                        # 生成 pi-vue-desk-0.8.1.tgz
+npm run test:package            # 打包 -> 临时本地 registry -> pi install npm:... -> RPC 调用 /veb
+npm pack                        # 生成 pi-veb-0.8.2.tgz
 ```
 
 `web/` 是 Vue 界面，`src/` 是 Node 服务、SDK 适配、CLI 和扩展入口，`test/` 是测试。`dist/` 有意提交：Pi 从 Git 安装时不会安装前端构建工具，检出即可使用。发布包只包含运行产物、说明、许可证和变更记录。扩展使用 Pi 宿主提供的 SDK；单独通过 npm 安装 CLI 时则使用 peer dependency。测试配置与真实 Pi 配置隔离，不使用付费模型。

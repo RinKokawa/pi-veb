@@ -229,7 +229,7 @@ function activate(n: HistoryItem) {
       </div>
     </div>
     <div v-else-if="kind === 'agents'" class="agents-list">
-      <small>主会话、已保存的子会话及 Desk 副本</small>
+      <small>主会话、已保存的子会话及工作台副本</small>
       <div v-for="r in family" :key="r.id">
         <button class="agent-pick" @click="emit('choose', r.id)">
           <GitFork v-if="r.parentId" /><b>{{

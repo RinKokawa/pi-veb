@@ -18,7 +18,7 @@ async function main() {
   });
   if (values.help) {
     console.log(
-      `pi-vue-desk [--cwd DIR] [--port 0..65535] [--open] [--coding | --coding-project ABS_DIR ...] [--pi-projects] [--profile NAME]\n\nDefault: http://127.0.0.1:${DEFAULT_DESK_PORT}. If the port is in use, Desk exits without switching ports.\nOverride: --port N > PI_VUE_DESK_PORT > ${DEFAULT_DESK_PORT}. Use 0 explicitly for a temporary port.\n--profile isolates Desk transcripts without changing Pi model credentials.\n--pi-projects also makes local projects recorded in Pi history available.\nRead-only tools by default. --coding enables development in every available project.\nRepeat --coding-project ABS_DIR for development in exact, already accessible projects on this instance instead. Neither option is a filesystem sandbox. Ctrl+C stops the server.`,
+      `pi-veb [--cwd DIR] [--port 0..65535] [--open] [--coding | --coding-project ABS_DIR ...] [--pi-projects] [--profile NAME]\n\nDefault: http://127.0.0.1:${DEFAULT_DESK_PORT}. If the port is in use, Desk exits without switching ports.\nOverride: --port N > PI_VUE_DESK_PORT > ${DEFAULT_DESK_PORT}. Use 0 explicitly for a temporary port.\n--profile isolates Desk transcripts without changing Pi model credentials.\n--pi-projects also makes local projects recorded in Pi history available.\nRead-only tools by default. --coding enables development in every available project.\nRepeat --coding-project ABS_DIR for development in exact, already accessible projects on this instance instead. Neither option is a filesystem sandbox. Ctrl+C stops the server.`,
     );
     return;
   }
@@ -33,7 +33,7 @@ async function main() {
     mode: values.coding ? 'coding' : 'read-only',
   });
   console.log(
-    `Pi Vue Desk (${values.coding ? 'coding' : values['coding-project']?.length ? 'project-scoped' : 'read-only'})\n${desk.url}\nKeep this link private. Ctrl+C to stop.`,
+    `Pi Veb (${values.coding ? 'coding' : values['coding-project']?.length ? 'project-scoped' : 'read-only'})\n${desk.url}\nKeep this link private. Ctrl+C to stop.`,
   );
   const stop = () => {
     void desk.close().catch((err) => {
@@ -49,6 +49,6 @@ async function main() {
   }
 }
 void main().catch((err) => {
-  console.error(`Pi Vue Desk: ${errorText(err)}`);
+  console.error(`Pi Veb: ${errorText(err)}`);
   process.exitCode = 1;
 });

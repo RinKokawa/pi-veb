@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.2 — Pi Veb
+
+- Rename the workbench to Pi Veb. The npm package and CLI are `pi-veb`; the Pi command is `/veb`.
+- Keep `pi-vue-desk` (CLI) and `/vue-desk` as aliases. Existing profile data, native locks, browser storage and port configuration are unchanged.
+
 ## 0.8.1 — Develop in the same workbench
 
 - A single cross-project instance can offer development tools and file uploads/folder creation in exact projects named at launch (`--coding-project ABS_DIR`, repeatable). Chat, file operations and diagnostics use the selected project's mode, not the home project's. A grant does not discover another directory, include sibling checkouts, or survive directory replacement at the same name.

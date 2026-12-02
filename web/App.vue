@@ -698,7 +698,7 @@ onUnmounted(() => {
             ><div class="identity">
               <img src="/favicon.svg" alt="" />
               <div>
-                <b>Pi Vue Desk</b><small>web v{{ deskVersion }} · Pi SDK</small>
+                <b>Pi Veb</b><small>web v{{ deskVersion }} · Pi SDK</small>
               </div>
             </div>
             <div class="project-context">
@@ -878,7 +878,7 @@ onUnmounted(() => {
       >
       <template v-else-if="panel === 'navigate' && target"
         ><p>
-          切换此 Desk 会话的活动分支，同一会话的其他标签也会更新。原分支仍在「完整历史」中，不会删除消息。
+          切换此工作台会话的活动分支，同一会话的其他标签也会更新。原分支仍在「完整历史」中，不会删除消息。
         </p>
         <blockquote>{{ target.item.label }}</blockquote>
         <p v-if="target.item.role === 'user'">
