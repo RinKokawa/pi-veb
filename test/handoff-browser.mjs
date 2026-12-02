@@ -26,7 +26,9 @@ test(
       page.on('pageerror', (e) => errors.push(e.message));
       await page.goto(desk.url);
       const list = page.getByRole('navigation', { name: '会话列表' }),
-        row = list.getByRole('button', { name: /原生接力测试/ });
+        row = list.getByRole('button', { name: /原生接力测试/ }),
+        more = list.locator('.session-wrap.current').getByRole('button', { name: '更多会话操作' }),
+        actions = page.getByRole('dialog', { name: '会话操作', exact: true });
       await row.click();
       await page.getByText('terminal first', { exact: true }).waitFor();
       const alias = new URL(page.url()).searchParams.get('session');
@@ -36,6 +38,10 @@ test(
         send = page.getByRole('button', { name: '发送', exact: true });
       await input.fill('my unsent handoff');
       add(SessionManager.open(path), 'new terminal message');
+      // Merely inspecting the menu must not accept the outside change on the user's behalf.
+      await more.click();
+      await actions.getByText(/请勿与终端同时发送/).waitFor();
+      await page.keyboard.press('Escape');
       await send.click();
       await page.getByText(/草稿已保留/).waitFor();
       await page.getByText('new terminal message', { exact: true }).waitFor();
@@ -44,10 +50,7 @@ test(
       await send.click();
       await page.getByText('Hello from local Pi.', { exact: true }).waitFor();
       await page.waitForFunction(
-        () =>
-          !!document.querySelector('.handoff-chip') &&
-          !document.querySelector('.send.stop') &&
-          document.querySelector('textarea')?.value === '',
+        () => !document.querySelector('.send.stop') && document.querySelector('textarea')?.value === '',
       );
       assert.equal(await row.count(), 1);
       assert.equal((await ok(await api('sessions'))).sessions.length, 0);
@@ -56,10 +59,14 @@ test(
           .getBranch()
           .some((e) => e.type === 'message' && e.message.role === 'assistant'),
       );
+      await input.fill('keep my draft on refresh');
+      await more.click();
       add(SessionManager.open(path), 'seen on refresh');
-      await page.getByRole('button', { name: '原生会话操作', exact: true }).click();
-      await page.getByRole('button', { name: '刷新记录' }).click();
+      const latest = await readFile(path);
+      await actions.getByRole('button', { name: '刷新记录', exact: true }).click();
       await page.getByText('seen on refresh', { exact: true }).waitFor();
+      assert.equal(await input.inputValue(), 'keep my draft on refresh');
+      assert.deepEqual(await readFile(path), latest);
       await page.reload();
       await page.getByText('my unsent handoff', { exact: true }).waitFor();
       assert.equal(new URL(page.url()).searchParams.get('session'), alias);
@@ -68,11 +75,16 @@ test(
       await page.screenshot({ path: 'test-results/ui/native-handoff.png' });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       const original = await readFile(path);
-      await page.getByRole('button', { name: '原生会话操作', exact: true }).click();
-      await page.getByRole('button', { name: '创建独立副本', exact: true }).click();
+      await page.getByRole('button', { name: '显示侧边栏' }).click();
+      await more.click();
+      await actions.getByRole('button', { name: '创建独立副本', exact: true }).click();
       await page.getByRole('heading', { name: '原生接力测试 · 副本' }).waitFor();
       assert.notEqual(new URL(page.url()).searchParams.get('session'), alias);
       assert.deepEqual(await readFile(path), original);
+      await page.getByRole('button', { name: '显示侧边栏' }).click();
+      await more.click();
+      await actions.waitFor();
+      assert.equal(await actions.getByRole('button', { name: '刷新记录' }).count(), 0);
       assert.deepEqual(errors, []);
     } finally {
       await browser.close();

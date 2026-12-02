@@ -1,16 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import {
-  ArrowRight,
-  Square,
-  ImagePlus,
-  Cpu,
-  Lightbulb,
-  Wrench,
-  Minimize2,
-  ShieldCheck,
-  X,
-} from '@lucide/vue';
+import { ArrowRight, Square, ImagePlus, Cpu, Lightbulb, Wrench, Minimize2, X } from '@lucide/vue';
 import { api } from './api';
 import type { FileItem, ImageInput, Summary } from '../src/protocol';
 const props = defineProps<{
@@ -18,7 +8,6 @@ const props = defineProps<{
   rows: Summary[];
   model: string | null;
   label: string;
-  native: boolean;
   thinking: string;
   preset: string;
   busy: boolean;
@@ -239,14 +228,6 @@ defineExpose({
         <Cpu /><span class="ell">{{
           label || model?.split('/').slice(1).join('/') || '选择模型'
         }}</span></button
-      ><button
-        v-if="native"
-        class="handoff-chip"
-        aria-label="原生会话操作"
-        title="续写原 Pi 会话 · 请勿与终端同时发送。刷新记录或创建独立副本。"
-        @click="emit('panel', 'handoff')"
-      >
-        <ShieldCheck /><span>接力 · 勿同时发送</span></button
       ><span class="spacer" /><button
         title="更改推理级别"
         aria-label="更改推理级别"

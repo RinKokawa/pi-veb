@@ -182,7 +182,6 @@ const titles: Record<string, string> = {
   changes: 'Git 变更',
   folders: '打开项目',
   access: '工作区权限',
-  handoff: '原生会话接力',
   rename: '会话标题',
   compact: '压缩上下文',
   actions: '会话操作',
@@ -259,7 +258,9 @@ async function show(which: string, el?: HTMLElement) {
 }
 async function chooseRow(p: string, key: string, actions = false) {
   closePanel();
-  if (!(await switchProject(p, key))) return;
+  // Opening the selected row's menu must not reconnect its stream or accept a newer revision.
+  const currentMenu = actions && !moving.value && p === currentProject.value && key === id.value;
+  if (!currentMenu && !(await switchProject(p, key))) return;
   if (compactLayout.matches) side.value = false;
   if (actions) await show('actions');
 }
@@ -690,15 +691,6 @@ onUnmounted(() => {
               {{ j + 1 }}
             </button>
           </div>
-          <button
-            v-if="native"
-            class="rail-handoff"
-            aria-label="接力说明与操作"
-            title="原生会话接力；勿与终端同时发送"
-            @click="show('handoff')"
-          >
-            <ShieldCheck />
-          </button>
         </nav>
       </div>
       <div v-if="!follow && !welcome" class="to-bottom">
@@ -735,7 +727,7 @@ onUnmounted(() => {
           <p v-if="session?.error" class="status" role="alert">{{ session.error }}</p>
           <div v-if="native && session?.readOnlyReason" class="native-bar">
             <span>{{ session.readOnlyReason }}</span
-            ><button @click="show('handoff')">原生会话操作</button>
+            ><button @click="show('actions')">会话操作</button>
           </div>
           <button
             v-if="!session?.readOnlyReason && prefs.quote && selection"
@@ -760,7 +752,6 @@ onUnmounted(() => {
             :rows="rows"
             :model="displayModel"
             :label="modelLabel"
-            :native="native"
             :thinking="displayThinking"
             :preset="preset"
             :busy="!!session?.busy"
@@ -855,26 +846,6 @@ onUnmounted(() => {
           浏览器不能更改启动权限。</small
         ></template
       >
-      <template v-else-if="panel === 'handoff'"
-        ><p>
-          {{
-            session?.readOnlyReason ||
-            '续写原 Pi 会话 · 请勿与终端同时发送。终端一轮结束后刷新记录；网页一轮结束后在终端重新载入。'
-          }}
-        </p>
-        <button
-          class="choice"
-          :disabled="!!session?.busy"
-          @click="
-            closePanel();
-            select(id);
-          "
-        >
-          <RefreshCw />刷新记录</button
-        ><button class="choice" :disabled="creating || !session || session.busy" @click="fork">
-          <GitFork />创建独立副本
-        </button></template
-      >
       <ProjectBrowser
         v-else-if="panel === 'folders'"
         :library="library"
@@ -936,7 +907,13 @@ onUnmounted(() => {
         </button></template
       >
       <template v-else-if="panel === 'actions'"
-        ><button
+        ><p v-if="native">
+          {{
+            session?.readOnlyReason ||
+            '请勿与终端同时发送。终端一轮结束后刷新记录；网页一轮结束后在终端重新载入。'
+          }}
+        </p>
+        <button
           class="choice"
           @click="
             openTab();
@@ -944,6 +921,13 @@ onUnmounted(() => {
           "
         >
           <ExternalLink />新标签打开</button
+        ><button
+          v-if="native"
+          class="choice"
+          :disabled="creating || moving || sending || !!session?.busy"
+          @click="choose(id)"
+        >
+          <RefreshCw />刷新记录</button
         ><button class="choice" :disabled="!session || creating || !!session?.busy" @click="fork">
           <GitFork />创建独立副本</button
         ><button v-if="!session?.readOnlyReason" class="choice" @click="show('rename')">

@@ -1,6 +1,6 @@
 {
   "name": "pi-vue-desk",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "A local Vue workspace for Pi agent sessions, as a CLI and Pi extension.",
   "type": "module",
   "license": "MIT",

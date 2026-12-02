@@ -108,6 +108,8 @@ test(
       Math.abs(text.x - box.x) < 3 && Math.abs(text.width - box.width) < 2,
       'body, answer and composer share one column',
     );
+    const handoffShortcuts = page.locator('.handoff-chip, .rail-handoff');
+    assert.equal(await handoffShortcuts.count(), 0);
     await mkdir('test-results/ui', { recursive: true });
     await page.screenshot({ path: 'test-results/ui/display-dark-reference.png' });
     const w = page.getByRole('separator', { name: '调整侧栏宽度' }),
@@ -139,12 +141,7 @@ test(
     assert.deepEqual(await readFile(flags), original);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.locator('.transcript').evaluate((el) => (el.scrollTop = el.scrollHeight));
-    await btn(page, '原生会话操作').click();
-    await page
-      .getByRole('dialog', { name: '原生会话接力' })
-      .getByText(/请勿与终端同时发送/)
-      .waitFor();
-    await page.keyboard.press('Escape');
+    assert.equal(await handoffShortcuts.count(), 0);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.screenshot({ path: 'test-results/ui/display-dark-phone.png' });
     assert.deepEqual(errors, []);

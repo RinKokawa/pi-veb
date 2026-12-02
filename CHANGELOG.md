@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1 — Simplify native session controls
+
+- Remove the persistent handoff buttons from the composer and turn rail. Refresh a native record or make an independent copy from the session row’s `⋯` menu. Opening the current row’s menu leaves its stream, revision and draft alone.
+
 ## 0.7.0 — Conversation display and recent-session parity
 
 - Render assistant steps, paired tool/result cards, compaction boundaries, recorded usage and final answers. Fold process details above a completed answer; history jumps reveal folded steps. No raw reasoning or tool arguments are projected.

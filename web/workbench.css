@@ -42,10 +42,6 @@
 .turn-rail svg {
   width: 13px;
 }
-.turn-rail .rail-handoff {
-  margin-top: auto;
-  color: var(--blue);
-}
 .topbar .access-mode {
   color: #a45500;
 }
@@ -75,12 +71,6 @@
 }
 .context-stat {
   font-variant-numeric: tabular-nums;
-}
-.handoff-chip,
-.composer-tools .handoff-chip {
-  font-size: 10px;
-  color: var(--sub);
-  white-space: nowrap;
 }
 .author-model {
   display: block;
@@ -387,9 +377,6 @@
     scrollbar-gutter: auto;
   }
   .topbar .header-meter {
-    display: none;
-  }
-  .composer-tools .handoff-chip span {
     display: none;
   }
   .message .msg-foot {
