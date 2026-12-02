@@ -116,10 +116,13 @@ test(
     await w.press('ArrowRight');
     await h.focus();
     await h.press('ArrowUp');
+    const resized = (await nav.locator('.tree').boundingBox()).height;
+    assert.ok(resized >= files.height + 10, `live file pane: ${files.height} -> ${resized}`);
     await page.reload();
     await log.locator('details.tool-card').first().waitFor();
     assert.equal(Math.round((await nav.boundingBox()).width), 320);
-    assert.ok((await nav.locator('.tree').boundingBox()).height >= files.height + 10);
+    const restoredHeight = (await nav.locator('.tree').boundingBox()).height;
+    assert.ok(Math.abs(restoredHeight - resized) < 2, `restored file pane: ${resized} -> ${restoredHeight}`);
     await w.dblclick();
     assert.equal(Math.round((await nav.boundingBox()).width), 308);
     await btn(page, '受限模式').click();

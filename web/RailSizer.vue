@@ -10,10 +10,11 @@ const x = props.axis === 'width',
   key = 'desk.rail.' + props.axis;
 let side: HTMLElement | null = null,
   body: HTMLElement | null = null,
-  files: HTMLElement | null = null,
   watcher: ResizeObserver | undefined,
   drag: { id: number; pos: number; initial: number; old: string } | null = null;
 function measure() {
+  // FileTree is keyed by the selected cwd and is replaced after the initial catalog loads.
+  const files = body?.querySelector<HTMLElement>('.tree');
   if (!side || !body || !files) return;
   min.value = x ? 216 : 96;
   max.value = Math.max(min.value, x ? Math.min(560, innerWidth - 420) : body.clientHeight - 110);
@@ -78,15 +79,14 @@ function keyboard(e: KeyboardEvent) {
 onMounted(() => {
   side = bar.value!.closest('.sidebar');
   body = side?.querySelector('.side-body') ?? null;
-  files = body?.querySelector('.tree') ?? null;
-  if (!side || !body || !files) return;
+  if (!side || !body) return;
   measure();
   try {
     const n = Number(localStorage.getItem(key));
     if (n >= 96 && n <= 2400) side.style.setProperty(css, n + 'px');
   } catch {}
   watcher = new ResizeObserver(measure);
-  for (const el of [side, body, files]) watcher.observe(el);
+  for (const el of [side, body, body.querySelector('.sessions')]) if (el) watcher.observe(el);
   measure();
 });
 onBeforeUnmount(() => watcher?.disconnect());

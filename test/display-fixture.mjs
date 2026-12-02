@@ -56,19 +56,26 @@ export function sample(cwd, { long = false, visual = false } = {}) {
   if (long) pad();
   m.appendSessionInfo(name);
   if (long) pad();
+  const extra = visual
+    ? ['web/useDesk.ts', 'README.md', 'docs/workbench.md', 'web/project-model.ts', 'test/display-browser.mjs']
+    : [];
   assistant([
     { type: 'thinking', thinking: hidden },
     { type: 'text', text: '先核对侧栏和对话记录。' },
     tool('call-a', 'read', 'src/library.ts'),
     tool('call-b', 'read', 'web/App.vue'),
+    ...extra.map((path, i) => tool('more-read-' + i, 'read', path)),
   ]);
+  for (const [i, path] of extra.entries()) result('more-read-' + i, 'read', 'Preview: ' + path);
   result('call-b', 'read', 'the second call returned first');
   result('call-a', 'read', 'catalogue metadata');
   assistant([
     { type: 'thinking', thinking: hidden },
     tool('call-c', 'edit', 'web/Sidebar.vue'),
     tool('call-d', 'read', 'web/projects.css'),
+    ...extra.map((path, i) => tool('more-edit-' + i, 'edit', path)),
   ]);
+  for (const [i, path] of extra.entries()) result('more-edit-' + i, 'edit', 'Edit saved: ' + path);
   result('call-c', 'edit', 'updated layout');
   result('call-d', 'read', 'scoped sidebar rules');
   m.appendCompaction(hidden, m.getLeafId(), 256709);
