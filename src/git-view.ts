@@ -53,11 +53,23 @@ export async function diff(cwd: string, path: string) {
   if (!match) throw new Fault(404, '不在当前变更列表中。');
   if (match.status === '??') {
     const v = await previewFile(cwd, path);
-    return { text: '未跟踪文件\n\n' + v.text, truncated: v.truncated };
+    return {
+      text: '未跟踪文件\n\n' + v.text,
+      headings: [{ at: 0, label: '未跟踪文件' }],
+      truncated: v.truncated,
+    };
   }
   const flags = ['--no-ext-diff', '--no-textconv', '--no-renames', '--ignore-submodules=all', '--no-color'];
   const stage = await git(cwd, ['diff', '--cached', ...flags, '--', path]);
   const work = await git(cwd, ['diff', ...flags, '--', path]);
   const s = [stage && '已暂存\n' + stage, work && '工作区\n' + work].filter(Boolean).join('\n');
-  return { text: s.slice(0, 196608), truncated: s.length > 196608 };
+  const headings = [
+    ...(stage ? [{ at: 0, label: '已暂存' }] : []),
+    ...(work ? [{ at: stage ? ('已暂存\n' + stage + '\n').length : 0, label: '工作区' }] : []),
+  ];
+  return {
+    text: s.slice(0, 196608),
+    headings: headings.filter((h) => h.at + h.label.length <= 196608),
+    truncated: s.length > 196608,
+  };
 }

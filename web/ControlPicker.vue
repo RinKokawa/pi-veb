@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from './i18n';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { Check, LockKeyhole, Search, X } from '@lucide/vue';
 import type { Controls, ModelList, ToolPreset, ToolPresetOption } from '../src/protocol';
@@ -20,7 +21,7 @@ const box = ref<HTMLElement>(),
   error = ref(''),
   loading = ref(true);
 const label = computed(() =>
-  props.kind === 'models' ? '选择模型' : props.kind === 'thinking' ? '推理级别' : '工具预设',
+  props.kind === 'models' ? tr('选择模型') : props.kind === 'thinking' ? tr('推理级别') : tr('工具预设'),
 );
 const groups = computed(() => {
   const m = new Map<string, typeof opts.value>();
@@ -33,11 +34,21 @@ const groups = computed(() => {
   return [...m];
 });
 const presetDescriptions: Record<ToolPreset, string> = {
-  configured: '启动配置',
-  none: '仅聊天',
-  'read-only': '只读工具',
-  default: '开发工具',
-  full: '全部内置工具',
+  get configured() {
+    return tr('启动配置');
+  },
+  get none() {
+    return tr('仅聊天');
+  },
+  get 'read-only'() {
+    return tr('只读工具');
+  },
+  get default() {
+    return tr('开发工具');
+  },
+  get full() {
+    return tr('全部内置工具');
+  },
 };
 function pickPreset(p: ToolPresetOption) {
   if (!p.enabled) return;
@@ -62,7 +73,14 @@ watch(
         if (live) opts.value = d.models.map((m) => ({ id: m.key, name: m.label, group: m.provider }));
       } else if (k === 'thinking') {
         const c = await api<Controls>(`sessions/${id}/controls`);
-        if (live) opts.value = c.levels.map((l) => ({ id: l, name: l, group: '推理级别' }));
+        if (live)
+          opts.value = c.levels.map((l) => ({
+            id: l,
+            name: l,
+            get group() {
+              return tr('推理级别');
+            },
+          }));
       }
     } catch (e) {
       if (live) error.value = (e as Error).message;
@@ -139,14 +157,14 @@ onUnmounted(() => {
     ><div ref="box" tabindex="-1" class="control-picker" role="dialog" :aria-label="label" @keydown="key">
       <header>
         <strong>{{ label }}</strong
-        ><button aria-label="关闭选择器" @click="emit('close')"><X /></button>
+        ><button :aria-label="tr('关闭选择器')" @click="emit('close')"><X /></button>
       </header>
       <label v-if="kind === 'models'" class="config-filter"
         ><Search /><input
           ref="input"
           v-model="filter"
-          aria-label="查找模型"
-          placeholder="按模型或提供方搜索…"
+          :aria-label="tr('查找模型')"
+          :placeholder="tr('按模型或提供方搜索…')"
       /></label>
       <div v-if="kind === 'preset'" class="pick-list">
         <button
@@ -164,17 +182,17 @@ onUnmounted(() => {
           /></span>
           <span>{{ p.id === 'none' ? 'chat-only' : p.id }}</span>
           <span :id="'purpose-' + p.id" class="preset-purpose"
-            >{{ presetDescriptions[p.id] }}{{ p.enabled ? '' : ' · 不可用' }}</span
+            >{{ presetDescriptions[p.id] }}{{ p.enabled ? '' : tr(' · 不可用') }}</span
           >
-          <small :id="'names-' + p.id">{{ p.tools.length ? p.tools.join(' · ') : '不调用工具' }}</small>
+          <small :id="'names-' + p.id">{{ p.tools.length ? p.tools.join(' · ') : tr('不调用工具') }}</small>
         </button>
-        <p v-if="!toolPresets.length" class="preset-tip">正在读取工作区工具权限…</p>
-        <p v-else-if="toolPresets.some((p) => !p.enabled)" class="preset-tip">当前项目只读。</p>
+        <p v-if="!toolPresets.length" class="preset-tip">{{ tr('正在读取工作区工具权限…') }}</p>
+        <p v-else-if="toolPresets.some((p) => !p.enabled)" class="preset-tip">{{ tr('当前项目只读。') }}</p>
       </div>
       <div v-else class="pick-list">
         <p v-if="error" role="alert">{{ error }}</p>
-        <small v-else-if="loading">读取中…</small
-        ><small v-else-if="!groups.length">没有可选项。模型需先在 Pi 终端配置。</small
+        <small v-else-if="loading">{{ tr('读取中…') }}</small
+        ><small v-else-if="!groups.length">{{ tr('没有可选项。模型需先在 Pi 终端配置。') }}</small
         ><template v-for="[g, list] in groups" :key="g"
           ><h4>{{ g }}</h4>
           <button

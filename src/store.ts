@@ -105,6 +105,7 @@ export class DeskStore {
           id: s.id,
           parentId: s.parentSessionPath ? byPath.get(s.parentSessionPath) : undefined,
           title: sessionTitle(s.name, s.firstMessage === '(no messages)' ? '' : s.firstMessage),
+          untitled: !s.name?.trim() && (!s.firstMessage?.trim() || s.firstMessage === '(no messages)'),
           updated: s.modified.getTime(),
           busy: false,
         };
@@ -135,7 +136,13 @@ export class DeskStore {
     // Pi normally delays its first write until there is a message. Persist the SDK's
     // own header so even an empty or just-renamed browser session survives a restart.
     await writeFile(path, `${JSON.stringify(manager.getHeader())}\n`, { flag: 'wx', mode: 0o600 });
-    const saved = { id: manager.getSessionId(), title: sessionTitle(), updated: Date.now(), busy: false };
+    const saved = {
+      id: manager.getSessionId(),
+      title: sessionTitle(),
+      untitled: true,
+      updated: Date.now(),
+      busy: false,
+    };
     this.records.set(saved.id, { path, saved });
     return saved;
   }

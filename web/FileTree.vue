@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from './i18n';
 import { computed, onUnmounted, ref, shallowRef, watch } from 'vue';
 import {
   ChevronDown,
@@ -47,11 +48,11 @@ async function add(file?: File, dir = target.value) {
   try {
     let data: string | undefined;
     if (file) {
-      if (file.size > 4 * 1024 * 1024) throw Error('单个文件最多 4 MiB。');
+      if (file.size > 4 * 1024 * 1024) throw Error(tr('单个文件最多 4 MiB。'));
       data = await new Promise<string>((res, rej) => {
         const r = new FileReader();
         r.onload = () => res(String(r.result).split(',')[1]);
-        r.onerror = () => rej(Error('读取失败。'));
+        r.onerror = () => rej(Error(tr('读取失败。')));
         r.readAsDataURL(file);
       });
     }
@@ -152,18 +153,20 @@ async function choose(item: FileItem) {
   <section class="tree">
     <div class="tree-head">
       <button class="grow" :aria-expanded="open" @click="open = !open">
-        <component :is="open ? ChevronDown : ChevronRight" />文件</button
+        <component :is="open ? ChevronDown : ChevronRight" />{{ tr('文件') }}</button
       ><input ref="pick" type="file" hidden @change="pick?.files?.[0] && stageUpload(pick.files[0])" /><button
         :disabled="!writable || sending"
-        :title="writable ? '上传至 ' + (target || '项目根目录') : '当前项目只读，不能上传'"
-        aria-label="上传文件"
+        :title="writable ? tr('上传至 {0}', target || tr('项目根目录')) : tr('当前项目只读，不能上传')"
+        :aria-label="tr('上传文件')"
         @click="pick?.click()"
       >
         <Upload /></button
       ><button
         :disabled="!writable || sending"
-        :title="writable ? '在 ' + (target || '根目录') + ' 新建文件夹' : '当前项目只读，不能新建文件夹'"
-        aria-label="新建文件夹"
+        :title="
+          writable ? tr('在 {0} 新建文件夹', target || tr('根目录')) : tr('当前项目只读，不能新建文件夹')
+        "
+        :aria-label="tr('新建文件夹')"
         @click="
           adding = !adding;
           upload = null;
@@ -171,11 +174,13 @@ async function choose(item: FileItem) {
         "
       >
         <FolderPlus /></button
-      ><button title="Git 变更文件" aria-label="Git 变更文件" @click="emit('changes')"><GitBranch /></button
-      ><button title="刷新文件列表" aria-label="刷新文件列表" @click="refresh"><RefreshCw /></button
+      ><button :title="tr('Git 变更文件')" :aria-label="tr('Git 变更文件')" @click="emit('changes')">
+        <GitBranch /></button
+      ><button :title="tr('刷新文件列表')" :aria-label="tr('刷新文件列表')" @click="refresh">
+        <RefreshCw /></button
       ><button
-        title="搜索文件"
-        aria-label="搜索文件"
+        :title="tr('搜索文件')"
+        :aria-label="tr('搜索文件')"
         @click="
           search = !search;
           q = '';
@@ -187,35 +192,38 @@ async function choose(item: FileItem) {
     </div>
     <div v-if="open" class="tree-body">
       <div v-if="upload" class="mkdir-form">
-        <small>上传 {{ upload.file.name }} 到 {{ upload.dir || '项目根目录' }}，不会覆盖同名文件。</small>
+        <small>{{
+          tr('上传 {0} 到 {1}，不会覆盖同名文件。', upload.file.name, upload.dir || tr('项目根目录'))
+        }}</small>
         <div>
-          <button :disabled="sending" @click="add(upload.file, upload.dir)">确认上传</button
-          ><button :disabled="sending" @click="upload = null">取消</button>
+          <button :disabled="sending" @click="add(upload.file, upload.dir)">{{ tr('确认上传') }}</button
+          ><button :disabled="sending" @click="upload = null">{{ tr('取消') }}</button>
         </div>
       </div>
       <form v-if="adding" class="mkdir-form" @submit.prevent="add()">
         <label
-          >在 {{ target || '项目根目录' }} 新建<input
+          >{{ tr('在 {0} 新建', target || tr('项目根目录'))
+          }}<input
             v-model="name"
             class="filter"
-            aria-label="文件夹名"
+            :aria-label="tr('文件夹名')"
             maxlength="160"
             autofocus /></label
-        ><button :disabled="sending || !name.trim()">创建文件夹</button>
+        ><button :disabled="sending || !name.trim()">{{ tr('创建文件夹') }}</button>
       </form>
       <div class="file-scope">
         <button
           class="rootpath"
           :title="root"
-          aria-label="选择文件项目"
+          :aria-label="tr('选择文件项目')"
           @click="emit('picker', 'projects', $event.currentTarget as HTMLElement)"
         >
-          <bdi class="ell">{{ root?.split(/[\\/]/).filter(Boolean).at(-1) || root || '选择项目…' }}</bdi
+          <bdi class="ell">{{ root?.split(/[\\/]/).filter(Boolean).at(-1) || root || tr('选择项目…') }}</bdi
           ><i aria-hidden="true" class="cwd-dot"></i></button
         ><button
           v-if="checkout"
           :title="checkout"
-          aria-label="选择文件 worktree"
+          :aria-label="tr('选择文件 worktree')"
           @click="emit('picker', 'checkouts', $event.currentTarget as HTMLElement)"
         >
           <GitBranch /><span class="ell">{{ checkout }}</span>
@@ -225,8 +233,8 @@ async function choose(item: FileItem) {
         v-if="search"
         v-model="q"
         class="filter"
-        aria-label="按文件名搜索"
-        placeholder="按文件名搜索…"
+        :aria-label="tr('按文件名搜索')"
+        :placeholder="tr('按文件名搜索…')"
       /><small v-if="error">{{ error }}</small>
       <button
         v-for="{ item, depth } in entries"
@@ -246,7 +254,9 @@ async function choose(item: FileItem) {
           >{{ q ? item.path : item.name }}</span
         >
       </button>
-      <small v-if="!entries.length && !error">{{ q ? '没有匹配的文件' : '此目录没有可显示的文件' }}</small>
+      <small v-if="!entries.length && !error">{{
+        q ? tr('没有匹配的文件') : tr('此目录没有可显示的文件')
+      }}</small>
     </div>
   </section>
 </template>

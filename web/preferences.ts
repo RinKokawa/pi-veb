@@ -1,19 +1,46 @@
+import { tr } from './i18n';
 import { onMounted, onUnmounted, reactive, watch } from 'vue';
 export const themes = {
-  system: '跟随系统',
-  light: '浅色',
-  dark: '深色',
-  mist: '雾青',
-  rose: '蔷薇',
-  sand: '暖沙',
-  lilac: '丁香',
-  pine: '松夜',
-  slate: '岩蓝',
-  dusk: '暮紫',
-  ember: '余烬',
+  get system() {
+    return tr('跟随系统');
+  },
+  get light() {
+    return tr('浅色');
+  },
+  get dark() {
+    return tr('深色');
+  },
+  get mist() {
+    return tr('雾青');
+  },
+  get rose() {
+    return tr('蔷薇');
+  },
+  get sand() {
+    return tr('暖沙');
+  },
+  get lilac() {
+    return tr('丁香');
+  },
+  get pine() {
+    return tr('松夜');
+  },
+  get slate() {
+    return tr('岩蓝');
+  },
+  get dusk() {
+    return tr('暮紫');
+  },
+  get ember() {
+    return tr('余烬');
+  },
   zenburn: 'Zenburn',
-  contrast: '高对比浅色',
-  night: '高对比深色',
+  get contrast() {
+    return tr('高对比浅色');
+  },
+  get night() {
+    return tr('高对比深色');
+  },
 };
 export interface Preferences {
   theme: keyof typeof themes;

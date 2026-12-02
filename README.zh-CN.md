@@ -1,6 +1,6 @@
 # Pi Veb
 
-[English](./README.md) | **简体中文**
+[English](./README.md) | **简体中文** | [日本語](./README.ja.md) | [한국어](./README.ko.md)
 
 用 Vue 3 构建的 [Pi](https://pi.dev/) 网页开发工作台。在浏览器里继续已有会话、查看项目文件或使用开发工具。同一个包提供 Pi 扩展 `/veb` 和独立命令 `pi-veb`。不需要另外启动 Vite 或配置数据库。
 
@@ -11,6 +11,12 @@ Pi Veb 的界面布局、会话续写和工具预设参考了 [Pi Web（agegr/pi
 在此基础上，我们希望给不同的使用习惯和设计方案留出更大的空间。**改善使用体验本身就值得一个 PR**：让长会话更容易读、让键盘用户少按一次 Tab、让手机上的发送按钮更好点，都不必附带新功能才值得讨论。与 Pi Web 的交互不同，不会成为我们拒绝一个方案的理由。
 
 欢迎通过 [Issue](https://github.com/RinKokawa/pi-veb/issues) 或 PR 告诉我们：你在什么场景下想做什么、哪一步不顺、怎样改会更好。不必先写代码；一段操作描述、前后截图或交互草图都可以。评审会看改动是否解决了这个问题，以及它会怎样影响其他人的用法。
+
+## 语言与翻译贡献
+
+工作台和 README 均提供 English、简体中文、日本語、한국어。首次打开时匹配浏览器偏好，不支持时回退到英文。在 **设置 → 常规 → 界面语言** 中可以立即切换，无需刷新，不会丢失草稿。选择仅保存在当前浏览器，不修改 Pi 设置，也不会将对话或文件发送给翻译服务。
+
+**其他语言期待社区贡献。** 欢迎通过 [Issue](https://github.com/RinKokawa/pi-veb/issues) 提议，或参考[翻译贡献指南（英文）](./docs/translating.md) 提交 PR。还没有译本的语言不会作为空选项出现在菜单里。
 
 ## 在 Pi 里打开
 
@@ -85,7 +91,7 @@ npm test                        # 构建、真实 SDK + 本机模拟模型、CLI
 npx playwright install chromium
 npm run test:browser            # Vue 端到端；可选 DESK_BROWSER_CHANNEL=msedge 或 chrome
 npm run test:package            # 打包 -> 临时本地 registry -> pi install npm:... -> RPC 调用 /veb
-npm pack                        # 生成 pi-veb-0.8.2.tgz
+npm pack                        # 生成 pi-veb-0.9.0.tgz
 ```
 
 `web/` 是 Vue 界面，`src/` 是 Node 服务、SDK 适配、CLI 和扩展入口，`test/` 是测试。`dist/` 有意提交：Pi 从 Git 安装时不会安装前端构建工具，检出即可使用。发布包只包含运行产物、说明、许可证和变更记录。扩展使用 Pi 宿主提供的 SDK；单独通过 npm 安装 CLI 时则使用 peer dependency。测试配置与真实 Pi 配置隔离，不使用付费模型。

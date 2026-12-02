@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from './i18n';
 import { computed } from 'vue';
 import type { ChatLine } from '../src/protocol';
 import { timeline, money } from './timeline';
@@ -28,10 +29,10 @@ const style = computed(() => ({
   <template v-for="s in parts" :key="s.steps[0].i"
     ><details v-if="s.answer" class="process-group">
       <summary>
-        <ChevronRight />{{ s.steps.length }} 条过程消息 · {{ s.tools }} 次工具调用<span
-          v-if="s.elapsed != null"
-        >
-          · 耗时 {{ s.elapsed >= 60 ? Math.floor(s.elapsed / 60) + 'm ' : '' }}{{ s.elapsed % 60 }}s</span
+        <ChevronRight />{{ tr('{0} 条过程消息 · {1} 次工具调用', s.steps.length, s.tools)
+        }}<span v-if="s.elapsed != null">{{
+          tr('· 耗时 {0}{1}s', s.elapsed >= 60 ? Math.floor(s.elapsed / 60) + 'm ' : '', s.elapsed % 60)
+        }}</span
         ><span v-if="s.usage"> · {{ money(s.usage.cost) }}</span>
       </summary>
       <TranscriptStep

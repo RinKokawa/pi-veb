@@ -1,4 +1,5 @@
 import type { ChatLine, RecordedUsage, ToolLabel } from '../src/protocol';
+import { locale } from './i18n';
 export type CallView = ToolLabel & { result?: ChatLine; index?: number };
 export type Step = { i: number; m: ChatLine; tools: CallView[]; files?: { file: string; i: number }[] };
 export type Segment = {
@@ -9,10 +10,12 @@ export type Segment = {
   elapsed: number | null;
 };
 export const short = (n: number) =>
-  new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n).toLowerCase();
+  new Intl.NumberFormat(locale.value, { notation: 'compact', maximumFractionDigits: 1 })
+    .format(n)
+    .toLowerCase();
 export const money = (n: number) => '$' + n.toFixed(n >= 1 ? 2 : 4);
 export const clock = (t?: number) =>
-  t ? new Date(t).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : '';
+  t ? new Date(t).toLocaleTimeString(locale.value, { hour: '2-digit', minute: '2-digit' }) : '';
 export function totals(xs: Iterable<ChatLine>) {
   let t: RecordedUsage | null = null;
   for (const x of xs) {

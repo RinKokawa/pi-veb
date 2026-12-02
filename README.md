@@ -1,6 +1,6 @@
 # Pi Veb
 
-**English** | [简体中文](./README.zh-CN.md)
+**English** | [简体中文](./README.zh-CN.md) | [日本語](./README.ja.md) | [한국어](./README.ko.md)
 
 Pi Veb is a local web workbench for the [Pi coding agent](https://pi.dev/), built with Vue 3. Pick up a terminal conversation in your browser, browse project files, or let Pi edit code in a project you trust. One package provides both the `/veb` Pi extension command and the `pi-veb` CLI. You don't need a separate Vite server or database.
 
@@ -11,6 +11,12 @@ Pi Veb draws on the design and implementation of [Pi Web (agegr/pi-web)](https:/
 **A better user experience is reason enough for a pull request.** Making a long conversation easier to read, saving a keyboard user one Tab press, or making Send easier to tap on a phone doesn't need to come with a new feature. A design won't be turned down just because Pi Web does it differently.
 
 You don't need to write code to contribute. [Open an issue](https://github.com/RinKokawa/pi-veb/issues) or a PR and tell us what you were trying to do, where you got stuck, and what would help. A short walkthrough, a before-and-after screenshot, or a sketch is enough to start. We review proposals by how well they solve that problem and how they affect people who use the workbench differently.
+
+## Languages
+
+The web interface and README are available in English, Simplified Chinese, Japanese, and Korean. The interface uses your browser's preferred supported language (otherwise English). Choose **Settings → General → Interface language** to override it without reloading or losing your draft. Your choice stays in this browser; it doesn't change Pi, translate conversations, or send text to a translation service.
+
+We welcome **community translations** for other languages. If you'd like to bring Pi Veb to yours, [open an issue](https://github.com/RinKokawa/pi-veb/issues) or follow the [translation guide](./docs/translating.md) to submit a PR. Only implemented languages appear in the picker.
 
 ## Open Pi Veb from Pi
 
@@ -94,7 +100,7 @@ npm test                        # Build and test the SDK, CLI, HTTP API, and per
 npx playwright install chromium
 npm run test:browser            # Vue end-to-end tests; optionally set DESK_BROWSER_CHANNEL=msedge or chrome
 npm run test:package            # Pack, install from a temporary registry via Pi, and invoke /veb over RPC
-npm pack                        # Produce pi-veb-0.8.2.tgz
+npm pack                        # Produce pi-veb-0.9.0.tgz
 ```
 
 `web/` contains the Vue client; `src/` contains the Node server, SDK adapter, CLI, and extension; `test/` contains the tests. Built files in `dist/` are committed so Git installs work without frontend build tools. The extension uses the Pi host's SDK; the standalone CLI uses its peer dependency. Tests run with isolated Pi configuration and don't call paid models.

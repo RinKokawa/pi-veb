@@ -14,7 +14,7 @@ test(
       desk = await f.start();
     const browser = await chromium.launch({ channel: process.env.DESK_BROWSER_CHANNEL || undefined });
     try {
-      const ctx = await browser.newContext();
+      const ctx = await browser.newContext({ locale: 'zh-CN' });
       const page = await ctx.newPage();
       page.setDefaultTimeout(8000);
       const errors = [];

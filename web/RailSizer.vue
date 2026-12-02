@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from './i18n';
 import { onMounted, onBeforeUnmount, ref } from 'vue';
 const props = defineProps<{ axis: 'width' | 'files' }>(),
   bar = ref<HTMLElement>(),
@@ -98,12 +99,12 @@ onBeforeUnmount(() => watcher?.disconnect());
     tabindex="0"
     class="rail-sizer"
     :class="axis"
-    :aria-label="x ? '调整侧栏宽度' : '调整文件区高度'"
+    :aria-label="x ? tr('调整侧栏宽度') : tr('调整文件区高度')"
     :aria-orientation="x ? 'vertical' : 'horizontal'"
     :aria-valuenow="value"
     :aria-valuemin="min"
     :aria-valuemax="max"
-    title="拖动或用方向键调整，双击还原"
+    :title="tr('拖动或用方向键调整，双击还原')"
     @pointerdown="down"
     @pointermove="move"
     @pointerup="end($event)"

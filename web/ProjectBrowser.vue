@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from './i18n';
 import { ref, onMounted, onUnmounted } from 'vue';
 import { ArrowUp, Folder, ChevronRight } from '@lucide/vue';
 import { api } from './api';
@@ -51,30 +52,35 @@ onUnmounted(() => ticket++);
 </script>
 <template>
   <div class="folder-browser">
-    <label class="muted">启动目录：{{ library?.projects.find((p) => p.id === library?.home)?.path }}</label>
+    <label class="muted">{{
+      tr('启动目录：{0}', library?.projects.find((p) => p.id === library?.home)?.path)
+    }}</label>
     <form class="folder-path" @submit.prevent="move(rel())">
       <button
         type="button"
-        aria-label="上一级目录"
+        :aria-label="tr('上一级目录')"
         :disabled="!listed || pending"
         @click="move(listed.split('/').slice(0, -1).join('/'))"
       >
         <ArrowUp /></button
-      ><input v-model="field" class="filter" aria-label="目录路径" placeholder="相对启动目录的路径" /><button
-        :disabled="pending"
-      >
-        前往
-      </button>
+      ><input
+        v-model="field"
+        class="filter"
+        :aria-label="tr('目录路径')"
+        :placeholder="tr('相对启动目录的路径')"
+      /><button :disabled="pending">{{ tr('前往') }}</button>
     </form>
     <small v-if="error" role="alert">{{ error }}</small>
-    <nav class="folder-list" aria-label="目录列表">
+    <nav class="folder-list" :aria-label="tr('目录列表')">
       <button v-for="f in folders" :key="f.path" class="choice" @click="move(f.path)">
         <Folder />{{ f.name }}<ChevronRight /></button
-      ><small v-if="!pending && !folders.length">没有可浏览的子目录</small>
+      ><small v-if="!pending && !folders.length">{{ tr('没有可浏览的子目录') }}</small>
     </nav>
     <footer>
-      <small>只添加启动目录内的文件夹。</small
-      ><button class="accent" :disabled="pending || !library" @click="move(rel(), true)">选择此文件夹</button>
+      <small>{{ tr('只添加启动目录内的文件夹。') }}</small
+      ><button class="accent" :disabled="pending || !library" @click="move(rel(), true)">
+        {{ tr('选择此文件夹') }}
+      </button>
     </footer>
   </div>
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from './i18n';
 import { onMounted, onBeforeUnmount, ref } from 'vue';
 import { X } from '@lucide/vue';
 const props = defineProps<{ title: string; anchor: HTMLElement | null }>();
@@ -80,7 +81,7 @@ onBeforeUnmount(() => {
     >
       <header>
         <strong class="ell">{{ title }}</strong
-        ><button aria-label="关闭项目菜单" @click="emit('close')"><X /></button>
+        ><button :aria-label="tr('关闭项目菜单')" @click="emit('close')"><X /></button>
       </header>
       <slot /></dialog
   ></Teleport>

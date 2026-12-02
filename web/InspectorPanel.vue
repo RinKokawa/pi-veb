@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr, sessionLabel } from './i18n';
 import { computed, ref, watch } from 'vue';
 import { X, RefreshCw, Copy, GitBranch, GitFork, ExternalLink, Check, Search } from '@lucide/vue';
 import type { Controls, Detail, Summary, Info, HistoryTree, HistoryItem } from '../src/protocol';
@@ -22,13 +23,27 @@ const emit = defineEmits<{
   info: [];
 }>();
 const labels: Record<string, string> = {
-  system: '系统提示词',
-  tools: '工具定义',
-  history: '完整历史',
-  branches: '会话分支',
-  info: '会话信息',
-  debug: '调试',
-  agents: 'Agents',
+  get system() {
+    return tr('系统提示词');
+  },
+  get tools() {
+    return tr('工具定义');
+  },
+  get history() {
+    return tr('完整历史');
+  },
+  get branches() {
+    return tr('会话分支');
+  },
+  get info() {
+    return tr('会话信息');
+  },
+  get debug() {
+    return tr('调试');
+  },
+  get agents() {
+    return tr('Agents');
+  },
 };
 const rev = ref(0),
   loading = ref(false),
@@ -95,7 +110,7 @@ const entries = computed<HistoryItem[]>(() =>
         label: (
           m.text ||
           m.calls?.map((c) => [c.name, c.file].filter(Boolean).join(' ')).join(' · ') ||
-          '思考'
+          tr('思考')
         ).slice(0, 220),
         at: m.at,
       }))
@@ -129,7 +144,17 @@ const family = computed(() => {
     .filter((r) => current && root(r.id) === current)
     .sort((a, b) => Number(!!a.parentId) - Number(!!b.parentId) || a.updated - b.updated);
 });
-const roleName = { user: '用户', assistant: '助手', tool: '工具' };
+const roleName = {
+  get user() {
+    return tr('用户');
+  },
+  get assistant() {
+    return tr('助手');
+  },
+  get tool() {
+    return tr('工具');
+  },
+};
 function activate(n: HistoryItem) {
   if (n.index >= 0) emit('jump', n.index);
   else if (!props.session?.busy) emit('navigate', n, tree.value?.leaf ?? null);
@@ -141,19 +166,19 @@ function activate(n: HistoryItem) {
       <b>{{ labels[kind] }}</b
       ><span class="spacer" /><button
         v-if="kind === 'system' && system"
-        title="复制系统提示词"
+        :title="tr('复制系统提示词')"
         @click="emit('copy', system)"
       >
         <Copy /></button
-      ><button aria-label="刷新面板" @click="rev++"><RefreshCw /></button
-      ><button aria-label="关闭面板" @click="emit('close')"><X /></button>
+      ><button :aria-label="tr('刷新面板')" @click="rev++"><RefreshCw /></button
+      ><button :aria-label="tr('关闭面板')" @click="emit('close')"><X /></button>
     </header>
-    <small v-if="loading" class="status">读取中…</small>
+    <small v-if="loading" class="status">{{ tr('读取中…') }}</small>
     <p v-else-if="error" class="status" role="alert">{{ error }}</p>
-    <pre v-else-if="kind === 'system'" class="prompt-view">{{ system || '当前系统提示为空。' }}</pre>
+    <pre v-else-if="kind === 'system'" class="prompt-view">{{ system || tr('当前系统提示为空。') }}</pre>
     <div v-else-if="kind === 'tools'" class="tools-split">
-      <nav aria-label="工具列表">
-        <small v-if="!declared.length">没有已启用的工具。</small
+      <nav :aria-label="tr('工具列表')">
+        <small v-if="!declared.length">{{ tr('没有已启用的工具。') }}</small
         ><button
           v-for="t in declared"
           :key="t.name"
@@ -164,15 +189,17 @@ function activate(n: HistoryItem) {
         </button>
       </nav>
       <article v-if="chosen">
-        <small>说明 · {{ ctrl?.activeTools.includes(chosen.name) ? '已启用' : '未启用' }}</small>
+        <small>{{
+          tr('说明 · {0}', ctrl?.activeTools.includes(chosen.name) ? tr('已启用') : tr('未启用'))
+        }}</small>
         <p>{{ chosen.description }}</p>
         <h4>
-          参数 <small>{{ chosen.fields.length }} 项</small>
+          {{ tr('参数') }}<small>{{ tr('{0} 项', chosen.fields.length) }}</small>
         </h4>
         <div v-for="f in chosen.fields" :key="f.name" class="tool-field">
           <span
             ><code>{{ f.name }}</code
-            ><small>{{ f.required ? '必填' : '可选' }}</small></span
+            ><small>{{ f.required ? tr('必填') : tr('可选') }}</small></span
           ><span
             ><code>{{ f.type }}</code>
             <p>{{ f.description }}</p></span
@@ -181,34 +208,34 @@ function activate(n: HistoryItem) {
       </article>
     </div>
     <div v-else-if="kind === 'branches'" class="history-view">
-      <small v-if="!leaves.some((l) => l.index < 0)">此会话没有其他分支。</small
-      ><small v-if="tree?.truncated">仅列出最近历史中的分支末端。</small>
+      <small v-if="!leaves.some((l) => l.index < 0)">{{ tr('此会话没有其他分支。') }}</small
+      ><small v-if="tree?.truncated">{{ tr('仅列出最近历史中的分支末端。') }}</small>
       <div v-for="n in leaves" :key="n.entry" class="history-line">
         <button
           :disabled="(native && (n.index < 0 || session?.truncated)) || session?.busy"
           @click="activate(n)"
         >
-          <GitBranch /><small>{{ n.index >= 0 ? '当前分支' : '其他分支' }}</small
+          <GitBranch /><small>{{ n.index >= 0 ? tr('当前分支') : tr('其他分支') }}</small
           ><span class="ell">{{ n.label }}</span>
         </button>
       </div>
-      <p v-if="native">原记录仅查看分支；要编辑请先创建独立副本。</p>
-      <button :disabled="session?.busy" @click="emit('fork')"><GitFork />创建独立副本</button>
+      <p v-if="native">{{ tr('原记录仅查看分支；要编辑请先创建独立副本。') }}</p>
+      <button :disabled="session?.busy" @click="emit('fork')"><GitFork />{{ tr('创建独立副本') }}</button>
     </div>
     <div v-else-if="kind === 'history'" class="history-view">
       <div class="history-filter">
         <Search /><input
           v-model="q"
           class="filter"
-          aria-label="查找消息"
-          placeholder="查找消息内容…"
-        /><select v-model="role" aria-label="过滤消息类型">
-          <option value="all">全部类型</option>
+          :aria-label="tr('查找消息')"
+          :placeholder="tr('查找消息内容…')"
+        /><select v-model="role" :aria-label="tr('过滤消息类型')">
+          <option value="all">{{ tr('全部类型') }}</option>
           <option v-for="(v, k) in roleName" :key="k" :value="k">{{ v }}</option>
         </select>
       </div>
-      <small v-if="tree?.truncated">只列出最近 1600 条消息。</small
-      ><small v-if="!hits.length">没有匹配的消息。</small>
+      <small v-if="tree?.truncated">{{ tr('只列出最近 1600 条消息。') }}</small
+      ><small v-if="!hits.length">{{ tr('没有匹配的消息。') }}</small>
       <div v-for="n in hits" :key="n.entry" class="history-line">
         <button
           :class="{ inactive: n.index < 0 }"
@@ -217,43 +244,43 @@ function activate(n: HistoryItem) {
           @click="activate(n)"
         >
           <GitBranch v-if="n.index < 0" /><small
-            >{{ n.index < 0 ? '其他分支' : n.index + 1 }} · {{ roleName[n.role] }}</small
+            >{{ n.index < 0 ? tr('其他分支') : n.index + 1 }} · {{ roleName[n.role] }}</small
           ><span class="ell">{{ n.label }}</span></button
         ><button
           v-if="!native && n.role === 'user' && n.index >= 0"
           :disabled="session?.busy"
           @click="emit('navigate', n, tree?.leaf ?? null)"
         >
-          从此处编辑
+          {{ tr('从此处编辑') }}
         </button>
       </div>
     </div>
     <div v-else-if="kind === 'agents'" class="agents-list">
-      <small>主会话、已保存的子会话及工作台副本</small>
+      <small>{{ tr('主会话、已保存的子会话及工作台副本') }}</small>
       <div v-for="r in family" :key="r.id">
         <button class="agent-pick" @click="emit('choose', r.id)">
           <GitFork v-if="r.parentId" /><b>{{
             r.familyKind === 'side'
-              ? '旁聊'
+              ? tr('旁聊')
               : r.familyKind === 'subagent'
-                ? '子代理'
+                ? tr('子代理')
                 : r.parentId
-                  ? '分支'
-                  : '主代理'
+                  ? tr('分支')
+                  : tr('主代理')
           }}</b
           ><span class="ell">{{ r.title }}</span
           ><Check v-if="r.id === id" /></button
-        ><button :aria-label="'新标签打开 ' + r.title" @click="openTab(r.id)"><ExternalLink /></button>
+        ><button :aria-label="tr('新标签打开 ') + r.title" @click="openTab(r.id)"><ExternalLink /></button>
       </div>
       <footer>
-        <button :disabled="!!session?.busy" @click="emit('fork')"><GitFork />创建独立副本</button
-        ><button @click="emit('actions')">会话操作…</button>
+        <button :disabled="!!session?.busy" @click="emit('fork')"><GitFork />{{ tr('创建独立副本') }}</button
+        ><button @click="emit('actions')">{{ tr('会话操作…') }}</button>
       </footer>
     </div>
     <div v-else-if="kind === 'info' && stats" class="facts-grid">
       <section>
-        <h4>会话</h4>
-        <p>{{ session?.title }}</p>
+        <h4>{{ tr('会话') }}</h4>
+        <p>{{ session && sessionLabel(session) }}</p>
         <button :title="session?.nativeId ?? id" @click="emit('copy', session?.nativeId ?? id)">
           <code class="ell">{{ session?.nativeId ?? id }}</code
           ><Copy />
@@ -261,47 +288,47 @@ function activate(n: HistoryItem) {
         <p>{{ root }}</p>
       </section>
       <section>
-        <h4>消息</h4>
+        <h4>{{ tr('消息') }}</h4>
         <dl class="kv">
-          <dt>用户 / 助手</dt>
+          <dt>{{ tr('用户 / 助手') }}</dt>
           <dd>{{ stats.user }} / {{ stats.assistant }}</dd>
-          <dt>工具调用 / 结果</dt>
+          <dt>{{ tr('工具调用 / 结果') }}</dt>
           <dd>{{ stats.toolCalls }} / {{ stats.results }}</dd>
-          <dt>合计</dt>
+          <dt>{{ tr('合计') }}</dt>
           <dd>{{ stats.messages }}</dd>
         </dl>
       </section>
       <section>
-        <h4>用量 · {{ session?.model }}</h4>
+        <h4>{{ tr('用量 · {0}', session?.model) }}</h4>
         <dl class="kv">
-          <dt>输入 / 输出</dt>
+          <dt>{{ tr('输入 / 输出') }}</dt>
           <dd>{{ stats.input }} / {{ stats.output }}</dd>
-          <dt>缓存读 / 写</dt>
+          <dt>{{ tr('缓存读 / 写') }}</dt>
           <dd>{{ stats.cacheRead }} / {{ stats.cacheWrite }}</dd>
-          <dt>上下文</dt>
+          <dt>{{ tr('上下文') }}</dt>
           <dd>{{ stats.context ?? '—' }} / {{ stats.window ?? '—' }}</dd>
-          <dt>预估费用</dt>
+          <dt>{{ tr('预估费用') }}</dt>
           <dd>${{ stats.cost.toFixed(4) }}</dd>
         </dl>
       </section>
     </div>
     <div v-else-if="kind === 'debug' && debug" class="facts-grid">
       <section>
-        <h4>运行环境</h4>
+        <h4>{{ tr('运行环境') }}</h4>
         <p>Node {{ debug.node }} · {{ debug.platform }}</p>
-        <p>内存 {{ Math.round(debug.memory / 1048576) }} MiB · 进程运行 {{ debug.uptime }} 秒</p>
+        <p>{{ tr('内存 {0} MiB · 进程运行 {1} 秒', Math.round(debug.memory / 1048576), debug.uptime) }}</p>
       </section>
       <section>
-        <h4>本地工作区</h4>
+        <h4>{{ tr('本地工作区') }}</h4>
         <p>{{ root }}</p>
-        <p>{{ debug.mode }} · {{ debug.projects }} 个已打开项目</p>
+        <p>{{ tr('{0} · {1} 个已打开项目', debug.mode, debug.projects) }}</p>
         <button v-if="id && !session?.readOnlyReason" class="accent" @click="emit('info')">
-          查看会话信息
+          {{ tr('查看会话信息') }}
         </button>
       </section>
       <section>
-        <h4>会话</h4>
-        <p>此项目 {{ rows.length }} 条记录，{{ rows.filter((r) => r.busy).length }} 个正在生成。</p>
+        <h4>{{ tr('会话') }}</h4>
+        <p>{{ tr('此项目 {0} 条记录，{1} 个正在生成。', rows.length, rows.filter((r) => r.busy).length) }}</p>
       </section>
     </div>
   </section>

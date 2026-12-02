@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from './i18n';
 import { computed, defineAsyncComponent, reactive, ref, watch } from 'vue';
 import { PanelRightClose, Maximize2, RefreshCw, X, AtSign, WrapText, Download, FileText } from '@lucide/vue';
 import MarkdownBody from './MarkdownBody.vue';
@@ -29,7 +30,11 @@ const preview = computed(() => !!mediaKind(props.path) || /\.(md|markdown|[ct]sv
 const mode = computed(() => choices.get(props.path) ?? (preview.value ? '预览' : '源码'));
 const wrap = computed(() => wraps.get(props.path) ?? /\.(md|txt|markdown)$/i.test(props.path));
 const view = ref<FileView | null>(null),
-  patch = ref(''),
+  diff = ref<{
+    text: string;
+    truncated: boolean;
+    headings?: { at: number; label: '未跟踪文件' | '已暂存' | '工作区' }[];
+  } | null>(null),
   error = ref(''),
   refresh = ref(0),
   busy = ref(false),
@@ -63,15 +68,15 @@ watch(
     clean(() => (live = false));
     error.value = '';
     view.value = null;
-    patch.value = '';
+    diff.value = null;
     budget.value = 600;
     busy.value = false;
     if (!shown || !p || (m === '预览' && mediaKind(p))) return;
     busy.value = true;
     try {
       if (m === '差异') {
-        const v = await api<{ text: string; truncated: boolean }>('git/diff?path=' + encodeURIComponent(p));
-        if (live) patch.value = v.text + (v.truncated ? '\n…（已截断）' : '') || '没有文本差异';
+        const v = await api<NonNullable<typeof diff.value>>('git/diff?path=' + encodeURIComponent(p));
+        if (live) diff.value = v;
       } else {
         const v = await api<FileView>('files/preview?path=' + encodeURIComponent(p));
         if (live) view.value = v;
@@ -84,6 +89,15 @@ watch(
   },
   { immediate: true },
 );
+const patch = computed(() => {
+  const v = diff.value;
+  if (!v) return '';
+  let text = v.text;
+  // Only replace headings explicitly marked by the server, never matching lines in the patch itself.
+  for (const h of [...(v.headings ?? [])].reverse())
+    text = text.slice(0, h.at) + tr(h.label) + text.slice(h.at + h.label.length);
+  return text + (v.truncated ? tr('\n…（已截断）') : '') || tr('没有文本差异');
+});
 const lines = computed(() => (mode.value === '差异' ? patch.value : (view.value?.text ?? '')).split(/\r?\n/));
 const csv = computed(() =>
   view.value && /\.[ct]sv$/i.test(props.path)
@@ -100,7 +114,7 @@ async function download() {
 }
 </script>
 <template>
-  <aside class="file-pane" aria-label="文件预览">
+  <aside class="file-pane" :aria-label="tr('文件预览')">
     <div class="pane-bar">
       <div class="file-tabs" v-if="tabs.length">
         <span
@@ -113,26 +127,27 @@ async function download() {
           @dragend="drag = ''"
           @drop.prevent="drag && emit('reorder', drag, t)"
           ><button :title="t" @click="emit('select', t)">{{ t.split('/').at(-1) }}</button
-          ><button :aria-label="'关闭 ' + t" @click="emit('remove', t)"><X /></button
+          ><button :aria-label="tr('关闭 ') + t" @click="emit('remove', t)"><X /></button
         ></span>
       </div>
-      <template v-else><FileText />文件预览</template><span class="spacer" /><button
-        aria-label="扩展文件面板"
+      <template v-else><FileText />{{ tr('文件预览') }}</template
+      ><span class="spacer" /><button
+        :aria-label="tr('扩展文件面板')"
         :aria-pressed="wide"
         @click="emit('wide')"
       >
         <Maximize2 /></button
-      ><button aria-label="关闭文件面板" @click="emit('close')"><PanelRightClose /></button>
+      ><button :aria-label="tr('关闭文件面板')" @click="emit('close')"><PanelRightClose /></button>
     </div>
     <template v-if="path"
       ><div class="file-meta">
         <code class="ell" :title="path">{{ path }}</code
-        ><span class="spacer" /><button aria-label="引用文件路径" @click="emit('mention', path)">
+        ><span class="spacer" /><button :aria-label="tr('引用文件路径')" @click="emit('mention', path)">
           <AtSign /></button
-        ><button aria-label="下载文件" @click="download"><Download /></button
-        ><button aria-label="重新加载文件" @click="refresh++"><RefreshCw /></button>
+        ><button :aria-label="tr('下载文件')" @click="download"><Download /></button
+        ><button :aria-label="tr('重新加载文件')" @click="refresh++"><RefreshCw /></button>
       </div>
-      <nav class="file-modes" aria-label="文件视图">
+      <nav class="file-modes" :aria-label="tr('文件视图')">
         <button
           v-for="m in (preview
             ? mediaKind(path)
@@ -143,10 +158,10 @@ async function download() {
           :aria-pressed="mode === m"
           @click="choices.set(path, m)"
         >
-          {{ m }}</button
+          {{ tr(m) }}</button
         ><span class="spacer" /><button
           v-if="mode !== '预览'"
-          aria-label="自动换行"
+          :aria-label="tr('自动换行')"
           :aria-pressed="wrap"
           @click="wraps.set(path, !wrap)"
         >
@@ -154,19 +169,19 @@ async function download() {
         </button></nav
     ></template>
     <div class="file-content">
-      <small v-if="!path">从左侧文件树选择一个文件</small>
+      <small v-if="!path">{{ tr('从左侧文件树选择一个文件') }}</small>
       <p v-else-if="error" role="alert">{{ error }}</p>
-      <small v-else-if="busy">读取中…</small
+      <small v-else-if="busy">{{ tr('读取中…') }}</small
       ><MediaDocument
         v-else-if="visible && mode === '预览' && mediaKind(path)"
         :path="path"
         :refresh="refresh"
         :key="root + path"
       /><template v-else-if="view || mode === '差异'"
-        ><small v-if="view?.truncated">仅显示前 192 KiB；可下载原文件。</small
+        ><small v-if="view?.truncated">{{ tr('仅显示前 192 KiB；可下载原文件。') }}</small
         ><template v-if="mode === '预览'"
           ><template v-if="/\.[ct]sv$/i.test(path)"
-            ><small>表格预览最多 500 行数据、48 列。</small>
+            ><small>{{ tr('表格预览最多 500 行数据、48 列。') }}</small>
             <table class="data-table">
               <thead>
                 <tr>
@@ -195,7 +210,7 @@ async function download() {
             <span>{{ i + 1 }}</span
             ><code>{{ l || ' ' }}</code>
           </div>
-          <button v-if="lines.length > budget" @click="budget += 600">加载更多行</button>
+          <button v-if="lines.length > budget" @click="budget += 600">{{ tr('加载更多行') }}</button>
         </div></template
       >
     </div>

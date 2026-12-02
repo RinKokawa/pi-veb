@@ -159,6 +159,7 @@ export class Conversation {
     return {
       id: this.browserId,
       title: sessionTitle(this.agent.sessionName, this.first),
+      untitled: !this.agent.sessionName?.trim() && !this.first?.trim(),
       updated: this.updated,
       busy: this.busy,
     };

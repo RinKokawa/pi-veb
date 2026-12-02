@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from './i18n';
 import { computed, ref, watch } from 'vue';
 import { ArrowRight, Square, ImagePlus, Cpu, Lightbulb, Wrench, Minimize2, X } from '@lucide/vue';
 import { api } from './api';
@@ -30,21 +31,51 @@ type Attachment = { name: string; image?: ImageInput; text?: string; size: numbe
 const buckets = ref<Record<string, Attachment[]>>({});
 const attached = computed(() => buckets.value[props.scope] ?? []);
 const commands: Record<string, string> = {
-  new: '新建会话',
-  model: '选择模型',
-  thinking: '推理级别',
-  tools: '工具预设',
-  compact: '压缩上下文',
-  history: '完整历史',
-  export: '导出 Markdown',
-  settings: '界面设置',
-  skills: '技能',
-  agents: '会话代理',
-  mcp: 'MCP 配置',
-  plugins: '插件',
-  session: '会话信息',
-  name: '会话标题',
-  clone: '创建独立副本',
+  get new() {
+    return tr('新建会话');
+  },
+  get model() {
+    return tr('选择模型');
+  },
+  get thinking() {
+    return tr('推理级别');
+  },
+  get tools() {
+    return tr('工具预设');
+  },
+  get compact() {
+    return tr('压缩上下文');
+  },
+  get history() {
+    return tr('完整历史');
+  },
+  get export() {
+    return tr('导出 Markdown');
+  },
+  get settings() {
+    return tr('界面设置');
+  },
+  get skills() {
+    return tr('技能');
+  },
+  get agents() {
+    return tr('会话代理');
+  },
+  get mcp() {
+    return tr('MCP 配置');
+  },
+  get plugins() {
+    return tr('插件');
+  },
+  get session() {
+    return tr('会话信息');
+  },
+  get name() {
+    return tr('会话标题');
+  },
+  get clone() {
+    return tr('创建独立副本');
+  },
 };
 const cmd = computed(() =>
   /^\/[a-z]*$/i.test(text.value)
@@ -89,21 +120,21 @@ async function attach(files: FileList | null) {
   const all = [...(buckets.value[key] ?? [])];
   try {
     for (const f of Array.from(files)) {
-      if (all.length >= 4) throw Error('最多附加 4 个文件。');
+      if (all.length >= 4) throw Error(tr('最多附加 4 个文件。'));
       if (['image/png', 'image/jpeg', 'image/webp'].includes(f.type)) {
         if (all.reduce((n, x) => n + (x.image ? x.size : 0), 0) + f.size > 2 * 1024 * 1024)
-          throw Error('图片合计不能超过 2 MiB。');
+          throw Error(tr('图片合计不能超过 2 MiB。'));
         const data = await new Promise<string>((res, rej) => {
           const r = new FileReader();
           r.onload = () => res(String(r.result).split(',')[1]);
-          r.onerror = () => rej(Error('读取失败'));
+          r.onerror = () => rej(Error(tr('读取失败')));
           r.readAsDataURL(f);
         });
         all.push({ name: f.name, size: f.size, image: { type: 'image', mimeType: f.type, data } });
       } else {
-        if (f.size > 64000) throw Error('文本附件过大。');
+        if (f.size > 64000) throw Error(tr('文本附件过大。'));
         const body = new TextDecoder('utf-8', { fatal: true }).decode(await f.arrayBuffer());
-        if (body.includes('\0')) throw Error('不支持二进制附件。');
+        if (body.includes('\0')) throw Error(tr('不支持二进制附件。'));
         all.push({ name: f.name, size: f.size, text: body });
       }
     }
@@ -127,11 +158,11 @@ async function send() {
     return;
   }
   const message =
-    [raw, ...items.filter((a) => a.text !== undefined).map((a) => `文件：${a.name}\n\n${a.text}`)]
+    [raw, ...items.filter((a) => a.text !== undefined).map((a) => tr('文件：{0}\n\n{1}', a.name, a.text))]
       .filter(Boolean)
-      .join('\n\n') || '请查看附件。';
+      .join('\n\n') || tr('请查看附件。');
   if (message.length > 32000) {
-    emit('error', '消息与文本附件合计最多 32000 字。');
+    emit('error', tr('消息与文本附件合计最多 32000 字。'));
     return;
   }
   let sentScope = key;
@@ -190,7 +221,12 @@ defineExpose({
     </div>
     <div class="input-box">
       <div v-if="attached.length" class="chips">
-        <button v-for="(a, i) in attached" :key="i" :title="'移除 ' + a.name" @click="attached.splice(i, 1)">
+        <button
+          v-for="(a, i) in attached"
+          :key="i"
+          :title="tr('移除 ') + a.name"
+          @click="attached.splice(i, 1)"
+        >
           {{ a.name }} <X />
         </button>
       </div>
@@ -198,50 +234,50 @@ defineExpose({
         <textarea
           ref="textarea"
           v-model="text"
-          aria-label="消息"
+          :aria-label="tr('消息')"
           rows="1"
           maxlength="32000"
           :readonly="scopePending"
-          :placeholder="scopePending ? '正在准备工作区…' : '消息…输入 / 使用命令，输入 @ 查找文件'"
+          :placeholder="scopePending ? tr('正在准备工作区…') : tr('消息…输入 / 使用命令，输入 @ 查找文件')"
           @keydown="onKey"
-        /><button v-if="busy" class="send stop" aria-label="停止生成" @click="emit('stop')">
-          <Square />停止</button
-        ><button v-else class="send" :disabled="!allowed" aria-label="发送" @click="send">
-          <ArrowRight />发送
+        /><button v-if="busy" class="send stop" :aria-label="tr('停止生成')" @click="emit('stop')">
+          <Square />{{ tr('停止') }}</button
+        ><button v-else class="send" :disabled="!allowed" :aria-label="tr('发送')" @click="send">
+          <ArrowRight />{{ tr('发送') }}
         </button>
       </div>
     </div>
     <div class="composer-tools">
       <input ref="picker" type="file" hidden multiple @change="attach(picker?.files ?? null)" /><button
-        title="附加图片或文本"
-        aria-label="附加文件"
+        :title="tr('附加图片或文本')"
+        :aria-label="tr('附加文件')"
         :disabled="scopePending"
         @click="picker?.click()"
       >
         <ImagePlus /></button
       ><button
         class="model-button ell"
-        :title="model || '选择模型'"
-        aria-label="选择模型"
+        :title="model || tr('选择模型')"
+        :aria-label="tr('选择模型')"
         @click="emit('panel', 'models', $event.currentTarget as HTMLElement)"
       >
         <Cpu /><span class="ell">{{
-          label || model?.split('/').slice(1).join('/') || '选择模型'
+          label || model?.split('/').slice(1).join('/') || tr('选择模型')
         }}</span></button
       ><span class="spacer" /><button
-        title="更改推理级别"
-        aria-label="更改推理级别"
+        :title="tr('更改推理级别')"
+        :aria-label="tr('更改推理级别')"
         @click="emit('panel', 'thinking', $event.currentTarget as HTMLElement)"
       >
         <Lightbulb />{{ thinking || 'auto' }}</button
       ><button
-        title="更改工具预设"
-        aria-label="更改工具预设"
+        :title="tr('更改工具预设')"
+        :aria-label="tr('更改工具预设')"
         @click="emit('panel', 'preset', $event.currentTarget as HTMLElement)"
       >
-        <Wrench />{{ preset === 'none' ? '仅聊天' : preset }}</button
-      ><button title="压缩上下文" aria-label="压缩上下文" @click="emit('panel', 'compact')">
-        <Minimize2 />压缩
+        <Wrench />{{ preset === 'none' ? tr('仅聊天') : preset }}</button
+      ><button :title="tr('压缩上下文')" :aria-label="tr('压缩上下文')" @click="emit('panel', 'compact')">
+        <Minimize2 />{{ tr('压缩') }}
       </button>
     </div>
   </div>

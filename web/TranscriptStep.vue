@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { tr } from './i18n';
 import { computed } from 'vue';
+import { locale } from './i18n';
 import { Copy, GitFork, Pencil, Lightbulb, ChevronDown, FileText, Layers } from '@lucide/vue';
 import type { Step } from './timeline';
 import { clock, revealMessage } from './timeline';
@@ -36,10 +38,10 @@ function body(text: string) {
       </header>
       <div>
         <Layers /><span
-          ><strong>会话已压缩</strong
-          ><small v-if="m.compaction.tokens"
-            >压缩前 {{ m.compaction.tokens.toLocaleString('en') }} Token</small
-          ></span
+          ><strong>{{ tr('会话已压缩') }}</strong
+          ><small v-if="m.compaction.tokens">{{
+            tr('压缩前 {0} Token', m.compaction.tokens.toLocaleString(locale))
+          }}</small></span
         >
       </div>
     </div>
@@ -47,8 +49,8 @@ function body(text: string) {
       ><small v-if="m.role === 'assistant' && m.model" class="author-model">{{
         modelNames.get(`${m.provider}/${m.model}`) ?? m.model
       }}</small>
-      <div v-if="m.thought" class="thought-line" title="记录含思考步骤，不显示思考正文或签名">
-        <Lightbulb />思考
+      <div v-if="m.thought" class="thought-line" :title="tr('记录含思考步骤，不显示思考正文或签名')">
+        <Lightbulb />{{ tr('思考') }}
       </div>
       <div v-if="m.role === 'user'" class="user-bubble">
         <MarkdownBody v-if="markdown" :text="m.text" /><template v-else>{{ m.text }}</template>
@@ -64,19 +66,19 @@ function body(text: string) {
         <summary>
           <b>{{ call.name }}</b
           ><span v-if="call.file" class="ell" :title="call.file">{{ call.file }}</span
-          ><small v-if="call.result?.result?.failed">失败</small
-          ><small v-else-if="!call.result">{{ busy ? '等待结果' : '未见结果' }}</small
+          ><small v-if="call.result?.result?.failed">{{ tr('失败') }}</small
+          ><small v-else-if="!call.result">{{ busy ? tr('等待结果') : tr('未见结果') }}</small
           ><ChevronDown />
         </summary>
         <pre>{{
-          call.result ? body(call.result.text) || '（无文本结果）' : '当前记录中没有对应的工具结果。'
+          call.result ? body(call.result.text) || tr('（无文本结果）') : tr('当前记录中没有对应的工具结果。')
         }}</pre>
       </details>
       <div v-if="step.files?.length" class="file-refs">
         <button
           v-for="f in step.files"
           :key="f.file"
-          :title="'定位工具调用：' + f.file"
+          :title="tr('定位工具调用：') + f.file"
           @click="revealMessage(f.i)"
         >
           <FileText />{{ f.file.split('/').at(-1) }}
@@ -85,15 +87,20 @@ function body(text: string) {
       <div v-if="m.usage || (m.text && m.role !== 'tool') || !native" class="msg-foot">
         <UsageStrip v-if="m.usage" :value="m.usage" /><button
           v-if="m.text"
-          title="复制消息"
-          aria-label="复制消息"
+          :title="tr('复制消息')"
+          :aria-label="tr('复制消息')"
           @click="emit('copy', m.text)"
         >
-          <Copy />复制</button
-        ><button v-if="!native" title="从此条创建独立副本" :disabled="disabled" @click="emit('fork', step.i)">
-          <GitFork />从此分叉</button
+          <Copy />{{ tr('复制') }}</button
+        ><button
+          v-if="!native"
+          :title="tr('从此条创建独立副本')"
+          :disabled="disabled"
+          @click="emit('fork', step.i)"
+        >
+          <GitFork />{{ tr('从此分叉') }}</button
         ><button v-if="!native && m.role === 'user'" :disabled="disabled" @click="emit('edit', step.i)">
-          <Pencil />从此处编辑</button
+          <Pencil />{{ tr('从此处编辑') }}</button
         ><time v-if="stamps && m.text && m.role !== 'tool'">{{ clock(m.at) }}</time>
       </div></template
     >

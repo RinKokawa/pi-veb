@@ -127,6 +127,7 @@ export class PiLibrary {
             project: project.id,
             updated,
             busy: false,
+            untitled: !name?.trim() && !first?.trim(),
             title: sessionTitle(
               name,
               first || `Pi 会话 · ${entry.name.slice(0, 10)} · ${String(h.id).slice(0, 6)}`,
@@ -157,6 +158,7 @@ export class PiLibrary {
               id: m.h.id,
               project: p.id,
               title: sessionTitle(m.name, m.first),
+              untitled: !m.name?.trim() && !m.first?.trim(),
               updated: m.updated,
               busy: false,
             });
@@ -317,6 +319,7 @@ export class PiLibrary {
         id,
         nativeId: r.nativeId,
         title: meta ? sessionTitle(meta.name, meta.first || r.title) : r.title,
+        untitled: meta ? !meta.name?.trim() && !meta.first?.trim() && r.untitled : r.untitled,
         updated: meta?.updated ?? r.updated,
         busy: false,
         model: meter.model ?? meta?.model ?? null,
@@ -337,6 +340,7 @@ export class PiLibrary {
     const row = this.records.get(id);
     if (row?.nativeId === detail.nativeId && row.project === project) {
       row.title = detail.title;
+      row.untitled = detail.untitled;
       row.updated = detail.updated;
     }
     return detail;

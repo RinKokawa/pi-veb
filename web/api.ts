@@ -1,3 +1,4 @@
+import { tr, uiMessage } from './i18n';
 import type { Update } from '../src/protocol';
 
 const link = new URL(location.href);
@@ -31,11 +32,11 @@ export class ApiError extends Error {
     readonly status: number,
     message: string,
   ) {
-    super(message);
+    super(uiMessage(message));
   }
 }
 async function request(path: string, options: RequestInit = {}, scope?: string) {
-  if (!token) throw new ApiError(401, '请从终端用带有 #key 的完整 Pi Veb 链接打开。');
+  if (!token) throw new ApiError(401, tr('请从终端用带有 #key 的完整 Pi Veb 链接打开。'));
   const project = scope ?? new URL(location.href).searchParams.get('project');
   const res = await fetch(`/api/${path}`, {
     ...options,
@@ -67,7 +68,7 @@ export async function updates(id: string, signal: AbortSignal, receive: (value: 
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) throw new Error('与 Pi Veb 的连接已断开。');
+      if (done) throw new Error(tr('与 Pi Veb 的连接已断开。'));
       tail += value;
       let end;
       while ((end = tail.indexOf('\n')) !== -1) {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from './i18n';
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist/types/src/display/api';
 import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -20,13 +21,13 @@ async function docx(bytes: Uint8Array) {
     done = false;
   const parts: Uint8Array[] = [];
   const zip = new Unzip((f) => {
-    if (++count > 3000) throw Error('文档条目过多。');
+    if (++count > 3000) throw Error(tr('文档条目过多。'));
     if (f.name !== 'word/document.xml') return;
-    if ((f.originalSize ?? 0) > 1048576 || done) throw Error('Word 正文过大或有重复条目。');
+    if ((f.originalSize ?? 0) > 1048576 || done) throw Error(tr('Word 正文过大或有重复条目。'));
     f.ondata = (e, d, last) => {
       if (e) throw e;
       total += d.length;
-      if (total > 1048576) throw Error('Word 正文预览限制为 1 MiB。');
+      if (total > 1048576) throw Error(tr('Word 正文预览限制为 1 MiB。'));
       parts.push(d);
       if (last) done = true;
     };
@@ -35,7 +36,7 @@ async function docx(bytes: Uint8Array) {
   zip.register(UnzipInflate);
   for (let i = 0; i < bytes.length && !done; i += 8192)
     zip.push(bytes.subarray(i, i + 8192), i + 8192 >= bytes.length);
-  if (!done) throw Error('不是可预览的 DOCX 正文。');
+  if (!done) throw Error(tr('不是可预览的 DOCX 正文。'));
   const data = new Uint8Array(total);
   let pos = 0;
   for (const d of parts) {
@@ -43,9 +44,9 @@ async function docx(bytes: Uint8Array) {
     pos += d.length;
   }
   const xml = new TextDecoder('utf-8', { fatal: true }).decode(data);
-  if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw Error('不支持带外部声明的文档。');
+  if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw Error(tr('不支持带外部声明的文档。'));
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
-  if (doc.querySelector('parsererror')) throw Error('Word 正文格式无效。');
+  if (doc.querySelector('parsererror')) throw Error(tr('Word 正文格式无效。'));
   return Array.from(doc.getElementsByTagNameNS('*', 'p'))
     .slice(0, 3000)
     .map((p) =>
@@ -111,7 +112,7 @@ watch(
                 : head.startsWith('RIFF') && head.endsWith('WEBP')
                   ? 'image/webp'
                   : '';
-        if (!type) throw Error('不是受支持的位图。');
+        if (!type) throw Error(tr('不是受支持的位图。'));
         url.value = objectUrl = URL.createObjectURL(new Blob([bytes], { type }));
       }
     } catch (e) {
@@ -151,18 +152,18 @@ watch(
 </script>
 <template>
   <div class="media-doc">
-    <p v-if="loading">读取中…</p>
+    <p v-if="loading">{{ tr('读取中…') }}</p>
     <p v-else-if="error" role="alert">{{ error }}</p>
     <img v-else-if="url" :src="url" :alt="path" /><template v-else-if="pdf"
       ><nav>
-        <button :disabled="page <= 1" @click="page--">上一页</button
+        <button :disabled="page <= 1" @click="page--">{{ tr('上一页') }}</button
         ><span>{{ page }} / {{ pdf.numPages }}</span
-        ><button :disabled="page >= pdf.numPages" @click="page++">下一页</button>
+        ><button :disabled="page >= pdf.numPages" @click="page++">{{ tr('下一页') }}</button>
       </nav>
-      <canvas ref="canvas" :aria-label="`PDF 第 ${page} 页`"></canvas
+      <canvas ref="canvas" :aria-label="tr('PDF 第 {0} 页', page)"></canvas
     ></template>
     <article v-else class="word-page">
-      <small>DOCX 正文预览 · 不执行宏或外部内容</small>
+      <small>{{ tr('DOCX 正文预览 · 不执行宏或外部内容') }}</small>
       <p v-for="(p, i) in paragraphs" :key="i">{{ p }}</p>
     </article>
   </div>

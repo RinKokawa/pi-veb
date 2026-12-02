@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from './i18n';
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import {
   Archive,
@@ -178,7 +179,7 @@ const days = computed(() => {
         (b.r.created ?? 0) - (a.r.created ?? 0) ||
         a.r.id.localeCompare(b.r.id),
     );
-  return ['今天', '昨天', '过去 7 天', '更早']
+  return [tr('今天'), tr('昨天'), tr('过去 7 天'), tr('更早')]
     .map((title) => ({ title, items: entries.filter(({ r }) => dateSection(r) === title) }))
     .filter((d) => d.items.length);
 });
@@ -255,8 +256,10 @@ function resetShelf() {
 defineExpose({ resetShelf });
 </script>
 <template>
-  <nav aria-label="会话列表" class="project-tree">
-    <button v-if="shelf" class="other-project" @click="resetShelf"><Archive />返回活动会话</button>
+  <nav :aria-label="tr('会话列表')" class="project-tree">
+    <button v-if="shelf" class="other-project" @click="resetShelf">
+      <Archive />{{ tr('返回活动会话') }}
+    </button>
     <template v-if="recent && !shelf"
       ><section v-for="d in days" :key="d.title" class="day-section">
         <button
@@ -304,10 +307,10 @@ defineExpose({ resetShelf });
             <input
               ref="renameBox"
               v-model="name"
-              aria-label="项目名称"
+              :aria-label="tr('项目名称')"
               maxlength="100"
               @keydown.esc="editing = ''"
-            /><button aria-label="保存项目显示名"><Check /></button>
+            /><button :aria-label="tr('保存项目显示名')"><Check /></button>
           </form>
           <template v-else
             ><button
@@ -325,19 +328,19 @@ defineExpose({ resetShelf });
               <component :is="expanded(g) ? ChevronDown : ChevronRight" /><Pin v-if="g.pinned" /><b>{{
                 g.label
               }}</b
-              ><i v-if="g.rows.some((r) => r.busy)" aria-label="运行中">●</i
+              ><i v-if="g.rows.some((r) => r.busy)" :aria-label="tr('运行中')">●</i
               ><small>{{ rows.length }}</small></button
             ><span class="group-ops"
               ><button
-                :aria-label="'在 ' + g.label + ' 新建会话'"
+                :aria-label="tr('在 {0} 新建会话', g.label)"
                 :disabled="creating"
-                title="在此项目新建会话"
+                :title="tr('在此项目新建会话')"
                 @click="emit('create', dest(g))"
               >
                 <Plus /></button
               ><button
-                :aria-label="'管理项目 ' + g.label"
-                title="项目操作"
+                :aria-label="tr('管理项目 {0}', g.label)"
+                :title="tr('项目操作')"
                 @click="show(g, $event.currentTarget as HTMLElement)"
               >
                 <Ellipsis /></button></span
@@ -353,21 +356,21 @@ defineExpose({ resetShelf });
             @select="emit('select', r.project, r.id)"
             @actions="emit('actions', r.project, r.id)"
             @archive="archive([r], shelf)"
-          /><small v-if="!rows.length" class="no-rows">暂无会话</small
+          /><small v-if="!rows.length" class="no-rows">{{ tr('暂无会话') }}</small
           ><button v-if="remaining" class="group-more" @click="more[g.id] = (more[g.id] ?? 0) + 20">
-            显示更多（{{ remaining }}）</button
+            {{ tr('显示更多（{0}）', remaining) }}</button
           ><button v-else-if="more[g.id] && !query && !shelf" class="group-more" @click="more[g.id] = 0">
-            收起更多
+            {{ tr('收起更多') }}
           </button></template
         >
       </section></template
     ><small v-if="!(recent && !shelf ? days.length : sections.length)" class="no-rows">{{
-      query ? '没有匹配的项目或会话' : '暂无会话'
+      query ? tr('没有匹配的项目或会话') : tr('暂无会话')
     }}</small>
     <button class="other-project" @click="emit('picker', $event.currentTarget as HTMLElement)">
-      <FolderOpen />打开其他项目…</button
+      <FolderOpen />{{ tr('打开其他项目…') }}</button
     ><button v-if="archivedCount && !shelf" class="other-project" @click="archiveView()">
-      <Archive />已归档 · {{ archivedCount }}
+      <Archive />{{ tr('已归档 · {0}', archivedCount) }}
     </button>
   </nav>
   <ProjectPopup v-if="selected" :title="selected.label" :anchor="anchor" @close="close"
@@ -375,11 +378,11 @@ defineExpose({ resetShelf });
       <template v-if="!confirmOld"
         ><button data-item @click="cmd({ action: 'pin', pinned: !selected.pinned })">
           <component :is="selected.pinned ? PinOff : Pin" />{{
-            selected.pinned ? '取消置顶项目' : '置顶项目'
+            selected.pinned ? tr('取消置顶项目') : tr('置顶项目')
           }}</button
-        ><button data-item @click="rename(selected)"><Pencil />重命名项目…</button
+        ><button data-item @click="rename(selected)"><Pencil />{{ tr('重命名项目…') }}</button
         ><button v-if="names[selected.id]" data-item @click="cmd({ action: 'rename', name: '' })">
-          <RotateCcw />恢复目录名
+          <RotateCcw />{{ tr('恢复目录名') }}
         </button>
         <button
           data-item
@@ -388,7 +391,7 @@ defineExpose({ resetShelf });
             close();
           "
         >
-          <FolderOpen />在文件中打开</button
+          <FolderOpen />{{ tr('在文件中打开') }}</button
         ><button
           data-item
           @click="
@@ -396,12 +399,12 @@ defineExpose({ resetShelf });
             close();
           "
         >
-          <ExternalLink />在新标签页打开
+          <ExternalLink />{{ tr('在新标签页打开') }}
         </button>
         <hr />
-        <button data-item :disabled="index <= 0" @click="move(-1)"><ArrowUp />上移项目</button
+        <button data-item :disabled="index <= 0" @click="move(-1)"><ArrowUp />{{ tr('上移项目') }}</button
         ><button data-item :disabled="index < 0 || index >= band.length - 1" @click="move(1)">
-          <ArrowDown />下移项目</button
+          <ArrowDown />{{ tr('下移项目') }}</button
         ><button
           data-item
           @click="
@@ -409,7 +412,7 @@ defineExpose({ resetShelf });
             close();
           "
         >
-          折叠其他项目</button
+          {{ tr('折叠其他项目') }}</button
         ><button
           data-item
           @click="
@@ -417,7 +420,7 @@ defineExpose({ resetShelf });
             close();
           "
         >
-          展开全部项目</button
+          {{ tr('展开全部项目') }}</button
         ><button
           data-item
           @click="
@@ -425,18 +428,18 @@ defineExpose({ resetShelf });
             close();
           "
         >
-          折叠全部项目
+          {{ tr('折叠全部项目') }}
         </button>
         <hr />
         <button data-item :disabled="!oldRows.length" @click="confirmOld = true">
-          归档七天前的会话（{{ oldRows.length }}）</button
+          {{ tr('归档七天前的会话（{0}）', oldRows.length) }}</button
         ><button data-item :disabled="!selected.rows.some(stored)" @click="archiveView(selected)">
-          查看已归档（{{ selected.rows.filter(stored).length }}）
+          {{ tr('查看已归档（{0}）', selected.rows.filter(stored).length) }}
         </button></template
       >
       <template v-else
-        ><p>将此项目的 {{ oldRows.length }} 条旧会话归档到本浏览器，不删除记录。</p>
-        <button data-item @click="close">取消</button
+        ><p>{{ tr('将此项目的 {0} 条旧会话归档到本浏览器，不删除记录。', oldRows.length) }}</p>
+        <button data-item @click="close">{{ tr('取消') }}</button
         ><button
           data-item
           @click="
@@ -444,7 +447,7 @@ defineExpose({ resetShelf });
             close();
           "
         >
-          确认归档
+          {{ tr('确认归档') }}
         </button></template
       >
     </div></ProjectPopup

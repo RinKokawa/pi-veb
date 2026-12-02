@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0 — Workbench languages
+
+- The web interface and READMEs now support English, Simplified Chinese, Japanese, and Korean. Settings → General switches the interface in place. The preference is local to the browser and does not rewrite sessions or send content to a translation service.
+- Add a guide for community-contributed languages; no placeholder languages in the picker.
+
 ## 0.8.2 — Pi Veb
 
 - Rename the workbench to Pi Veb. The npm package and CLI are `pi-veb`; the Pi command is `/veb`.

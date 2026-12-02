@@ -9,6 +9,8 @@ export interface ToolPresetOption {
 export interface Summary {
   id: string;
   title: string;
+  /** Only generated fallback titles may be localized. A user's identical title stays verbatim. */
+  untitled?: boolean;
   updated: number;
   busy: boolean;
   parentId?: string;

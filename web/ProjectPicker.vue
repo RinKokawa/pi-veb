@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from './i18n';
 import { computed, ref } from 'vue';
 import { Check, FolderOpen, Pin, Search, GitBranch } from '@lucide/vue';
 import ProjectPopup from './ProjectPopup.vue';
@@ -18,9 +19,17 @@ const list = computed(() =>
 );
 </script>
 <template>
-  <ProjectPopup :title="checkouts ? '切换 worktree' : '选择项目'" :anchor="anchor" @close="emit('close')">
+  <ProjectPopup
+    :title="checkouts ? tr('切换 worktree') : tr('选择项目')"
+    :anchor="anchor"
+    @close="emit('close')"
+  >
     <label v-if="!checkouts" class="config-filter"
-      ><Search /><input v-model="q" data-focus aria-label="筛选项目" placeholder="筛选项目名称或路径…"
+      ><Search /><input
+        v-model="q"
+        data-focus
+        :aria-label="tr('筛选项目')"
+        :placeholder="tr('筛选项目名称或路径…')"
     /></label>
     <div class="project-options">
       <template v-if="checkouts"
@@ -50,12 +59,12 @@ const list = computed(() =>
             ><b>{{ g.label }}</b
             ><small>{{ g.path }}</small></span
           ><Pin v-if="g.pinned" /><Check v-if="g === group" /></button
-        ><small v-if="!list.length">没有匹配的项目</small></template
+        ><small v-if="!list.length">{{ tr('没有匹配的项目') }}</small></template
       >
     </div>
     <footer v-if="!checkouts">
-      <button data-item @click="emit('choose', home)">使用启动目录</button
-      ><button data-item @click="emit('browse')"><FolderOpen />自定义路径…</button>
+      <button data-item @click="emit('choose', home)">{{ tr('使用启动目录') }}</button
+      ><button data-item @click="emit('browse')"><FolderOpen />{{ tr('自定义路径…') }}</button>
     </footer>
   </ProjectPopup>
 </template>

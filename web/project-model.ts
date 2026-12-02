@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import type { Library, ProjectRow, Project } from '../src/protocol';
 
 export type FamilyRow = ProjectRow & { ownUpdated: number; childIds: string[] };
@@ -89,10 +90,10 @@ export function dateSection(row: ProjectRow, today = new Date()) {
   const day = (back: number) =>
     new Date(today.getFullYear(), today.getMonth(), today.getDate() - back).getTime();
   return row.busy || row.updated >= day(0)
-    ? '今天'
+    ? tr('今天')
     : row.updated >= day(1)
-      ? '昨天'
+      ? tr('昨天')
       : row.updated >= day(7)
-        ? '过去 7 天'
-        : '更早';
+        ? tr('过去 7 天')
+        : tr('更早');
 }

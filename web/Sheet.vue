@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from './i18n';
 import { onMounted, ref } from 'vue';
 import { X } from '@lucide/vue';
 defineProps<{ title: string }>();
@@ -24,7 +25,7 @@ onMounted(() => dialog.value?.showModal());
   >
     <header>
       <strong>{{ title }}</strong
-      ><button class="icon" aria-label="关闭面板" @click="emit('close')"><X /></button>
+      ><button class="icon" :aria-label="tr('关闭面板')" @click="emit('close')"><X /></button>
     </header>
     <section class="sheet-body"><slot /></section>
   </dialog>

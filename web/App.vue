@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr, uiMessage } from './i18n';
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import {
   PanelLeft,
@@ -93,7 +94,7 @@ const checkout = computed(
 );
 const root = computed(() => catalog.value?.workspace ?? ''),
   rootName = computed(
-    () => activeGroup.value?.label || root.value.split(/[\\/]/).filter(Boolean).at(-1) || '当前项目',
+    () => activeGroup.value?.label || root.value.split(/[\\/]/).filter(Boolean).at(-1) || tr('当前项目'),
   );
 const compactLayout = matchMedia('(max-width: 860px)'),
   side = ref(!compactLayout.matches),
@@ -127,11 +128,11 @@ function reorder(from: string, to: string) {
 }
 function insert(value: string) {
   if (session.value?.readOnlyReason) {
-    notice.value = session.value.readOnlyReason;
+    notice.value = uiMessage(session.value.readOnlyReason);
     return;
   }
   if (draft.value.length + value.length + 1 > 32000) {
-    notice.value = '插入后将超过草稿的 32000 字上限。';
+    notice.value = tr('插入后将超过草稿的 32000 字上限。');
     return;
   }
   draft.value += (draft.value ? ' ' : '') + value;
@@ -178,12 +179,24 @@ let serial = 0;
 let composerPicker = false;
 const inspectors = ['history', 'branches', 'system', 'tools', 'agents', 'debug', 'info'];
 const titles: Record<string, string> = {
-  changes: 'Git 变更',
-  folders: '打开项目',
-  rename: '会话标题',
-  compact: '压缩上下文',
-  actions: '会话操作',
-  navigate: '切换历史分支',
+  get changes() {
+    return tr('Git 变更');
+  },
+  get folders() {
+    return tr('打开项目');
+  },
+  get rename() {
+    return tr('会话标题');
+  },
+  get compact() {
+    return tr('压缩上下文');
+  },
+  get actions() {
+    return tr('会话操作');
+  },
+  get navigate() {
+    return tr('切换历史分支');
+  },
 };
 const preset = computed(() => session.value?.preset ?? 'configured');
 function closePanel() {
@@ -224,16 +237,16 @@ async function show(which: string, el?: HTMLElement) {
       ['tools', 'system', 'info', 'compact', 'rename', 'navigate'].includes(which)) &&
     session.value?.readOnlyReason
   ) {
-    notice.value = session.value.readOnlyReason;
+    notice.value = uiMessage(session.value.readOnlyReason);
     return;
   }
   if (which.startsWith('pick:') && session.value?.busy) {
-    notice.value = '请等待当前会话操作结束后再更改设置。';
+    notice.value = tr('请等待当前会话操作结束后再更改设置。');
     return;
   }
   if (['system', 'tools', 'pick:thinking'].includes(which) && !id.value && !(await ensureSession())) return;
   if (['agents', 'info', 'history', 'rename', 'actions', 'compact'].includes(which) && !id.value) {
-    notice.value = '请先打开一个会话。';
+    notice.value = tr('请先打开一个会话。');
     return;
   }
   closePanel();
@@ -292,7 +305,7 @@ async function projectSelected(key: string, added = false) {
       try {
         if (sessionStorage.getItem(old) === prev) sessionStorage.removeItem(old);
       } catch {}
-    } else notice.value = '目标项目已有草稿，两个项目的草稿都已保留。';
+    } else notice.value = tr('目标项目已有草稿，两个项目的草稿都已保留。');
   }
   if (compactLayout.matches) side.value = false;
 }
@@ -319,7 +332,7 @@ async function compact() {
   closePanel();
   try {
     await api(`sessions/${key}/compact`, 'POST', { revision: session.value?.revision });
-    if (key === id.value) notice.value = '上下文已压缩。';
+    if (key === id.value) notice.value = tr('上下文已压缩。');
   } catch (e) {
     if (key === id.value) notice.value = describe(e);
   }
@@ -342,9 +355,10 @@ async function reference(key: string) {
         .join('\n')
         .slice(-6000);
     const text =
-      draft.value.replace(/#[^\s#]*$/, '') + `\n[引用历史：${row?.title || key}]\n${excerpt}\n[/引用历史]\n`;
+      draft.value.replace(/#[^\s#]*$/, '') +
+      tr('\n[引用历史：{0}]\n{1}\n[/引用历史]\n', row?.title || key, excerpt);
     if (text.length <= 32000) draft.value = text;
-    else notice.value = '引用后草稿过长。';
+    else notice.value = tr('引用后草稿过长。');
   } catch (e) {
     notice.value = describe(e);
   }
@@ -378,7 +392,20 @@ function exportChat() {
       [
         `# ${s.title}\n\n` +
           s.messages
-            .map((m) => `## ${{ assistant: 'Pi', user: '你', tool: '工具' }[m.role]}\n\n${m.text}`)
+            .map(
+              (m) =>
+                `## ${
+                  {
+                    assistant: 'Pi',
+                    get user() {
+                      return tr('你');
+                    },
+                    get tool() {
+                      return tr('工具');
+                    },
+                  }[m.role]
+                }\n\n${m.text}`,
+            )
             .join('\n\n'),
       ],
       { type: 'text/markdown;charset=utf-8' },
@@ -389,9 +416,9 @@ function exportChat() {
 async function copy(text: string) {
   try {
     await navigator.clipboard.writeText(text);
-    notice.value = '已复制。';
+    notice.value = tr('已复制。');
   } catch {
-    notice.value = '浏览器未允许访问剪贴板。';
+    notice.value = tr('浏览器未允许访问剪贴板。');
   }
 }
 function setTarget(item: HistoryItem, leaf: string | null) {
@@ -405,7 +432,7 @@ async function editAt(i: number) {
     if (id.value !== key) return;
     const item = t.items.find((x) => x.index === i);
     if (!item) {
-      notice.value = '消息已不在可编辑的历史范围。';
+      notice.value = tr('消息已不在可编辑的历史范围。');
       return;
     }
     setTarget(item, t.leaf);
@@ -542,7 +569,7 @@ onUnmounted(() => {
       'user-left': prefs.left,
     }"
   >
-    <button v-if="side" class="scrim" aria-label="收起导航" @click="side = false"></button
+    <button v-if="side" class="scrim" :aria-label="tr('收起导航')" @click="side = false"></button
     ><Sidebar
       v-if="side"
       ref="sidebar"
@@ -568,7 +595,7 @@ onUnmounted(() => {
     />
     <main>
       <header class="topbar">
-        <button class="square" :aria-label="side ? '隐藏侧边栏' : '显示侧边栏'" @click="side = !side">
+        <button class="square" :aria-label="side ? tr('隐藏侧边栏') : tr('显示侧边栏')" @click="side = !side">
           <PanelLeft />
         </button>
         <div class="bar-actions">
@@ -577,32 +604,32 @@ onUnmounted(() => {
             :aria-expanded="panel === 'history'"
             @click="show('history')"
           >
-            <History />完整历史</button
+            <History />{{ tr('完整历史') }}</button
           ><button
             :disabled="!id || !!session?.readOnlyReason"
-            aria-label="生成标题"
-            title="生成标题或手动重命名"
+            :aria-label="tr('生成标题')"
+            :title="tr('生成标题或手动重命名')"
             @click="show('rename')"
           >
-            <WandSparkles />生成标题</button
+            <WandSparkles />{{ tr('生成标题') }}</button
           ><button :disabled="!session" :aria-expanded="panel === 'agents'" @click="show('agents')">
-            <Bot />Agents</button
+            <Bot />{{ tr('Agents') }}</button
           ><button
             :disabled="!id || !!session?.readOnlyReason"
             :aria-expanded="panel === 'branches'"
             @click="show('branches')"
           >
-            <GitBranch />分支</button
-          ><button title="系统提示词" :aria-expanded="panel === 'system'" @click="show('system')">
-            <FileText />系统</button
-          ><button title="工具定义" :aria-expanded="panel === 'tools'" @click="show('tools')">
-            <Wrench />工具
+            <GitBranch />{{ tr('分支') }}</button
+          ><button :title="tr('系统提示词')" :aria-expanded="panel === 'system'" @click="show('system')">
+            <FileText />{{ tr('系统') }}</button
+          ><button :title="tr('工具定义')" :aria-expanded="panel === 'tools'" @click="show('tools')">
+            <Wrench />{{ tr('工具') }}
           </button>
         </div>
         <span class="spacer" /><button
           class="square"
-          title="调试"
-          aria-label="调试"
+          :title="tr('调试')"
+          :aria-label="tr('调试')"
           :aria-expanded="panel === 'debug'"
           @click="show('debug')"
         >
@@ -611,7 +638,7 @@ onUnmounted(() => {
           v-if="usage"
           class="header-meter"
           :disabled="!!session?.readOnlyReason"
-          title="查看会话用量；上下文为上次有记录的请求"
+          :title="tr('查看会话用量；上下文为上次有记录的请求')"
           @click="show('info')"
         >
           <UsageStrip :value="usage" :partial="partialMeter" /><span
@@ -619,7 +646,12 @@ onUnmounted(() => {
             class="context-stat"
             >▱ {{ Math.round((lastContext / contextLimit) * 100) }}% / {{ short(contextLimit) }}</span
           ></button
-        ><button class="square" title="显示文件面板" aria-label="显示文件面板" @click="fileOpen = !fileOpen">
+        ><button
+          class="square"
+          :title="tr('显示文件面板')"
+          :aria-label="tr('显示文件面板')"
+          @click="fileOpen = !fileOpen"
+        >
           <PanelRight />
         </button>
       </header>
@@ -641,19 +673,19 @@ onUnmounted(() => {
         @copy="copy"
         @info="show('info')"
       />
-      <h1 class="sr">{{ id ? title : '工作台' }}</h1>
+      <h1 class="sr">{{ id ? title : tr('工作台') }}</h1>
       <div v-if="notice" class="notice" role="status">
-        {{ notice }}<button aria-label="关闭提示" @click="notice = ''"><X /></button>
+        {{ notice }}<button :aria-label="tr('关闭提示')" @click="notice = ''"><X /></button>
       </div>
       <small v-if="connection" class="status">{{ connection }}</small>
       <div v-if="!welcome" class="reading-area">
-        <section ref="stream" class="transcript" aria-label="聊天记录" @scroll="track">
+        <section ref="stream" class="transcript" :aria-label="tr('聊天记录')" @scroll="track">
           <div class="chat-column">
             <p v-if="clipped" class="status">
               {{
                 session?.fragment
-                  ? '超大记录：仅显示文件末尾可验证的当前分支片段，用量只计此片段。'
-                  : '当前只显示活动分支最近的消息。'
+                  ? tr('超大记录：仅显示文件末尾可验证的当前分支片段，用量只计此片段。')
+                  : tr('当前只显示活动分支最近的消息。')
               }}
             </p>
             <ChatTimeline
@@ -670,14 +702,14 @@ onUnmounted(() => {
               @edit="editAt"
             />
             <article v-if="session?.busy" class="message assistant live">
-              <MarkdownBody :text="session.partial || '…'" /><small>Pi · 生成中</small>
+              <MarkdownBody :text="session.partial || '…'" /><small>{{ tr('Pi · 生成中') }}</small>
             </article>
           </div>
         </section>
-        <nav class="turn-rail" aria-label="回合导航">
+        <nav class="turn-rail" :aria-label="tr('回合导航')">
           <button
             :aria-expanded="prefs.minimap"
-            :title="prefs.minimap ? '收起回合导航' : '显示回合导航'"
+            :title="prefs.minimap ? tr('收起回合导航') : tr('显示回合导航')"
             @click="prefs.minimap = !prefs.minimap"
           >
             <ListTree />
@@ -690,7 +722,7 @@ onUnmounted(() => {
         </nav>
       </div>
       <div v-if="!follow && !welcome" class="to-bottom">
-        <button @click="bottom"><ArrowDown />回到最新</button>
+        <button @click="bottom"><ArrowDown />{{ tr('回到最新') }}</button>
       </div>
       <section class="stage" :class="{ welcome }">
         <div class="compose-column">
@@ -712,7 +744,7 @@ onUnmounted(() => {
               ><button
                 v-if="checkout"
                 class="workspace-chip"
-                aria-label="选择 worktree"
+                :aria-label="tr('选择 worktree')"
                 :title="checkout"
                 @click="show('checkouts', $event.currentTarget as HTMLElement)"
               >
@@ -720,10 +752,10 @@ onUnmounted(() => {
                 ><ChevronDown />
               </button></div
           ></template>
-          <p v-if="session?.error" class="status" role="alert">{{ session.error }}</p>
+          <p v-if="session?.error" class="status" role="alert">{{ uiMessage(session.error) }}</p>
           <div v-if="native && session?.readOnlyReason" class="native-bar">
-            <span>{{ session.readOnlyReason }}</span
-            ><button @click="show('actions')">会话操作</button>
+            <span>{{ uiMessage(session.readOnlyReason) }}</span
+            ><button @click="show('actions')">{{ tr('会话操作') }}</button>
           </div>
           <button
             v-if="!session?.readOnlyReason && prefs.quote && selection"
@@ -739,7 +771,7 @@ onUnmounted(() => {
               selection = '';
             "
           >
-            <Quote />引用选中文本</button
+            <Quote />{{ tr('引用选中文本') }}</button
           ><Composer
             v-show="!session?.readOnlyReason"
             ref="composer"
@@ -835,8 +867,8 @@ onUnmounted(() => {
         @added="projectSelected($event, true)"
       />
       <template v-else-if="panel === 'changes'"
-        ><p v-if="loading">读取中…</p>
-        <p v-else-if="!gitRows.length && !panelError">工作区没有可显示的变更。</p>
+        ><p v-if="loading">{{ tr('读取中…') }}</p>
+        <p v-else-if="!gitRows.length && !panelError">{{ tr('工作区没有可显示的变更。') }}</p>
         <button
           v-for="f in gitRows"
           :key="f.path"
@@ -853,46 +885,54 @@ onUnmounted(() => {
       >
       <form v-else-if="panel === 'rename'" class="title-form" @submit.prevent="saveName">
         <label
-          >会话名称<input
+          >{{ tr('会话名称')
+          }}<input
             v-model="name"
             autofocus
-            aria-label="会话名称"
+            :aria-label="tr('会话名称')"
             class="filter"
             maxlength="160" /></label
-        ><small>生成候选标题会调用当前模型，可能产生费用。保存后才会更名。</small>
+        ><small>{{ tr('生成候选标题会调用当前模型，可能产生费用。保存后才会更名。') }}</small>
         <footer>
           <button
             type="button"
             :disabled="loading || !messages.length || !!session?.busy || !session?.model"
             @click="suggestName"
           >
-            <WandSparkles />{{ loading ? '生成中…' : '生成候选标题' }}</button
-          ><span class="spacer" /><button class="accent" :disabled="loading || !name.trim()">保存</button>
+            <WandSparkles />{{ loading ? tr('生成中…') : tr('生成候选标题') }}</button
+          ><span class="spacer" /><button class="accent" :disabled="loading || !name.trim()">
+            {{ tr('保存') }}
+          </button>
         </footer>
       </form>
       <template v-else-if="panel === 'compact'"
-        ><p>用当前模型压缩对话上下文，可能产生费用；不会删除聊天记录。</p>
+        ><p>{{ tr('用当前模型压缩对话上下文，可能产生费用；不会删除聊天记录。') }}</p>
         <button class="accent" :disabled="!messages.length || session?.busy" @click="compact">
-          确认压缩
+          {{ tr('确认压缩') }}
         </button></template
       >
       <template v-else-if="panel === 'navigate' && target"
         ><p>
-          切换此工作台会话的活动分支，同一会话的其他标签也会更新。原分支仍在「完整历史」中，不会删除消息。
+          {{
+            tr(
+              '切换此工作台会话的活动分支，同一会话的其他标签也会更新。原分支仍在「完整历史」中，不会删除消息。',
+            )
+          }}
         </p>
         <blockquote>{{ target.item.label }}</blockquote>
         <p v-if="target.item.role === 'user'">
-          将提示放回输入框，不会自动发送。{{ draft ? '这会替换本标签未发送的文本草稿。' : '' }}
+          {{ tr('将提示放回输入框，不会自动发送。{0}', draft ? tr('这会替换本标签未发送的文本草稿。') : '') }}
         </p>
         <button class="accent" :disabled="loading || session?.busy" @click="navigate">
-          确认切换
+          {{ tr('确认切换') }}
         </button></template
       >
       <template v-else-if="panel === 'actions'"
         ><p v-if="native">
           {{
-            session?.readOnlyReason ||
-            '请勿与终端同时发送。终端一轮结束后刷新记录；网页一轮结束后在终端重新载入。'
+            session?.readOnlyReason
+              ? uiMessage(session.readOnlyReason)
+              : tr('请勿与终端同时发送。终端一轮结束后刷新记录；网页一轮结束后在终端重新载入。')
           }}
         </p>
         <button
@@ -902,19 +942,20 @@ onUnmounted(() => {
             closePanel();
           "
         >
-          <ExternalLink />新标签打开</button
+          <ExternalLink />{{ tr('新标签打开') }}</button
         ><button
           v-if="native"
           class="choice"
           :disabled="creating || moving || sending || !!session?.busy"
           @click="choose(id)"
         >
-          <RefreshCw />刷新记录</button
+          <RefreshCw />{{ tr('刷新记录') }}</button
         ><button class="choice" :disabled="!session || creating || !!session?.busy" @click="fork">
-          <GitFork />创建独立副本</button
+          <GitFork />{{ tr('创建独立副本') }}</button
         ><button v-if="!session?.readOnlyReason" class="choice" @click="show('rename')">
-          <Pencil />重命名</button
-        ><button v-if="!session?.readOnlyReason" class="choice" @click="show('info')"><Info />会话信息</button
+          <Pencil />{{ tr('重命名') }}</button
+        ><button v-if="!session?.readOnlyReason" class="choice" @click="show('info')">
+          <Info />{{ tr('会话信息') }}</button
         ><button
           class="choice"
           :disabled="!session"
@@ -923,7 +964,7 @@ onUnmounted(() => {
             closePanel();
           "
         >
-          <Download />导出 Markdown
+          <Download />{{ tr('导出 Markdown') }}
         </button></template
       ></Sheet
     >

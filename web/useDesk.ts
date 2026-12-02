@@ -1,3 +1,4 @@
+import { tr, sessionLabel } from './i18n';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import type {
   Catalog,
@@ -12,7 +13,7 @@ import type {
 import { api, ApiError, updates } from './api';
 import { displayTabTitle } from './title';
 
-export const describe = (err: unknown) => (err instanceof Error ? err.message : '请求失败。');
+export const describe = (err: unknown) => (err instanceof Error ? err.message : tr('请求失败。'));
 export function useDesk() {
   const catalog = ref<Catalog | null>(null),
     library = ref<Library | null>(null);
@@ -21,12 +22,14 @@ export function useDesk() {
     id = ref('');
   const home = computed(() => library.value?.home ?? ''),
     currentProject = computed(() => project.value || home.value);
-  const allRows = computed<ProjectRow[]>(() => [
-    ...(library.value?.sessions ?? []),
-    ...(library.value?.deskSessions.filter((r) => !catalog.value || r.project !== currentProject.value) ??
-      []),
-    ...(catalog.value?.sessions.map((r) => ({ ...r, project: currentProject.value })) ?? []),
-  ]);
+  const allRows = computed<ProjectRow[]>(() =>
+    [
+      ...(library.value?.sessions ?? []),
+      ...(library.value?.deskSessions.filter((r) => !catalog.value || r.project !== currentProject.value) ??
+        []),
+      ...(catalog.value?.sessions.map((r) => ({ ...r, project: currentProject.value })) ?? []),
+    ].map((r) => (r.untitled ? { ...r, title: sessionLabel(r) } : r)),
+  );
   const rows = computed(() => allRows.value.filter((r) => r.project === currentProject.value));
   const moving = ref(false);
   let navigation = 0,
@@ -35,8 +38,10 @@ export function useDesk() {
   const parkedSessions = new Map<string, string>();
   const session = ref<Detail | null>(null),
     native = computed(() => id.value.startsWith('pi-'));
-  const title = computed(
-    () => session.value?.title ?? rows.value.find((s) => s.id === id.value)?.title ?? 'Pi Veb',
+  const title = computed(() =>
+    session.value
+      ? sessionLabel(session.value)
+      : (rows.value.find((s) => s.id === id.value)?.title ?? 'Pi Veb'),
   );
   const notice = ref(''),
     connection = ref(''),
@@ -87,7 +92,8 @@ export function useDesk() {
   function merge(row: Summary) {
     if (row.id.startsWith('pi-')) {
       const s = library.value?.sessions.find((x) => x.id === row.id && x.project === currentProject.value);
-      if (s) Object.assign(s, { title: row.title, updated: row.updated, busy: row.busy });
+      if (s)
+        Object.assign(s, { title: row.title, untitled: row.untitled, updated: row.updated, busy: row.busy });
       return;
     }
     if (!catalog.value) return;
@@ -96,6 +102,7 @@ export function useDesk() {
       {
         id,
         title,
+        untitled: row.untitled,
         busy,
         updated,
         parentId: row.parentId ?? catalog.value.sessions.find((s) => s.id === id)?.parentId,
@@ -154,7 +161,7 @@ export function useDesk() {
       const exists =
         c.sessions.some((r) => r.id === wanted) ||
         library.value?.sessions.some((r) => r.project === dest && r.id === wanted);
-      if (target && !exists) throw Error('这条会话已不在目标项目中，请刷新列表。');
+      if (target && !exists) throw Error(tr('这条会话已不在目标项目中，请刷新列表。'));
       const cursor = exists ? wanted : '';
       parkedSessions.set(currentProject.value, id.value);
       if (library.value && catalog.value)
@@ -205,7 +212,7 @@ export function useDesk() {
     [project, id, reload],
     ([, next], _, cleanup) => {
       session.value = null;
-      connection.value = next ? '连接中…' : '';
+      connection.value = next ? tr('连接中…') : '';
       if (!next) return;
       const controller = new AbortController();
       let retry: number | undefined;
@@ -220,7 +227,7 @@ export function useDesk() {
             connection.value = err.message;
             return;
           }
-          connection.value = '连接中断，正在重连…';
+          connection.value = tr('连接中断，正在重连…');
           retry = window.setTimeout(connect, 1200);
         });
       };
@@ -325,7 +332,7 @@ export function useDesk() {
       else {
         const found = allRows.value.filter((s) => s.id === wanted);
         if (!initial.has('project') && found.length === 1) await switchProject(found[0].project, wanted);
-        else notice.value = '链接中的会话不在当前项目列表。';
+        else notice.value = tr('链接中的会话不在当前项目列表。');
       }
     }
     if (!active) return;
