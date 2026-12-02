@@ -346,6 +346,10 @@
   .session-wrap.current:not(:hover):not(:focus-within) .row-actions button:first-child {
     display: none;
   }
+  .day-section .session-wrap:is(:hover, :focus-within, .current) .session-row small {
+    display: block;
+    max-width: 28%;
+  }
   .stage:not(.welcome) {
     padding-inline: 18px 54px;
   }

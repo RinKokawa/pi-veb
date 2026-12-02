@@ -78,6 +78,7 @@ const prefs = usePreferences();
 const {
   model: displayModel,
   modelLabel,
+  modelNames,
   thinking: displayThinking,
   usage,
   partial: partialMeter,
@@ -661,6 +662,7 @@ onUnmounted(() => {
             <ChatTimeline
               :key="id"
               :messages="messages"
+              :model-names="modelNames"
               :stamps="prefs.stamps"
               :markdown="prefs.userMarkdown"
               :native="native"

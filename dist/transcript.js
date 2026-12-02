@@ -69,6 +69,8 @@ export function lineOf(m, cwd = '') {
             line.thought = true; // Presence only: no reasoning content, summaries or signatures.
         if (typeof m.model === 'string' && m.model.length <= 180 && !/[\x00-\x1f]/.test(m.model))
             line.model = m.model;
+        if (typeof m.provider === 'string' && /^[a-zA-Z0-9_.:-]{1,120}$/.test(m.provider))
+            line.provider = m.provider;
         const u = m.usage;
         if (u &&
             [u.input, u.output, u.cacheRead, u.cacheWrite].some((x) => typeof x === 'number' && Number.isFinite(x))) {

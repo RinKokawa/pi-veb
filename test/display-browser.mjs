@@ -12,8 +12,7 @@ test(
   async (t) => {
     const f = await fixture(t),
       x = sample(f.cwd, { visual: true });
-    const day = 86400000,
-      now = Date.now(),
+    const now = Date.now(),
       at = (back) => {
         const d = new Date(now);
         d.setDate(d.getDate() - back);
@@ -88,12 +87,12 @@ test(
     await card.locator('summary').click();
     await card.getByText('the second call returned first', { exact: true }).waitFor();
     await card.locator('summary').click();
-    const process = log.locator('details.process-group').filter({ hasText: 'web/TranscriptStep.vue' });
-    assert.equal(await process.count(), 1);
-    assert.equal(await process.getAttribute('open'), null);
+    const disclosure = log.locator('details.process-group').filter({ hasText: 'web/TranscriptStep.vue' });
+    assert.equal(await disclosure.count(), 1);
+    assert.equal(await disclosure.getAttribute('open'), null);
     await log.getByRole('button', { name: 'TranscriptStep.vue', exact: true }).click();
-    assert.notEqual(await process.getAttribute('open'), null);
-    await process.locator(':scope > summary').click();
+    assert.notEqual(await disclosure.getAttribute('open'), null);
+    await disclosure.locator(':scope > summary').click();
     assert.ok(!(await log.textContent()).includes(hidden));
     await page.locator('.transcript').evaluate((el) => (el.scrollTop = el.scrollHeight));
     const today = btn(list, '今天');

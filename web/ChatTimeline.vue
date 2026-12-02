@@ -6,6 +6,7 @@ import TranscriptStep from './TranscriptStep.vue';
 import { ChevronRight } from '@lucide/vue';
 const p = defineProps<{
   messages: ChatLine[];
+  modelNames: Map<string, string>;
   stamps: boolean;
   markdown: boolean;
   native: boolean;
@@ -16,6 +17,7 @@ const emit = defineEmits<{ copy: [v: string]; fork: [i: number]; edit: [i: numbe
 const parts = computed(() => timeline(p.messages));
 const style = computed(() => ({
   stamps: p.stamps,
+  modelNames: p.modelNames,
   markdown: p.markdown,
   native: p.native,
   disabled: p.disabled,

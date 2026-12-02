@@ -34,6 +34,7 @@ export function useReadout(session: Ref<Detail | null>, project: Ref<string>) {
   });
   return {
     model,
+    modelNames: computed(() => new Map(registry.value?.models.map((m) => [m.key, m.label]))),
     modelLabel: computed(() => card.value?.label || model.value?.split('/').slice(1).join('/') || ''),
     thinking: computed(() => full.value?.thinking || session.value?.thinking || ''),
     usage,

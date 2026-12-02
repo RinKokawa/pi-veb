@@ -7,6 +7,7 @@ import UsageStrip from './UsageStrip.vue';
 import MarkdownBody from './MarkdownBody.vue';
 const props = defineProps<{
   step: Step;
+  modelNames: Map<string, string>;
   stamps: boolean;
   markdown: boolean;
   native: boolean;
@@ -43,7 +44,9 @@ function body(text: string) {
       </div>
     </div>
     <template v-else
-      ><small v-if="m.role === 'assistant' && m.model" class="author-model">{{ m.model }}</small>
+      ><small v-if="m.role === 'assistant' && m.model" class="author-model">{{
+        modelNames.get(`${m.provider}/${m.model}`) ?? m.model
+      }}</small>
       <div v-if="m.thought" class="thought-line" title="记录含思考步骤，不显示思考正文或签名">
         <Lightbulb />思考
       </div>

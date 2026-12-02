@@ -17,7 +17,7 @@ import {
   RotateCcw,
 } from '@lucide/vue';
 import type { ProjectRow } from '../src/protocol';
-import { dateSection, matches, words, type ProjectGroup } from './project-model';
+import { dateSection, matches, words, type FamilyRow, type ProjectGroup } from './project-model';
 import { openTab } from './api';
 import ProjectPopup from './ProjectPopup.vue';
 import SessionRow from './SessionRow.vue';
@@ -103,10 +103,14 @@ function foldAll(mode: 'all' | 'only' | 'none', id = '') {
     Object.fromEntries(props.groups.map((g) => [g.id, mode === 'all' || (mode === 'only' && g.id === id)])),
   );
 }
-const stored = (r: ProjectRow) =>
+const currentRow = (r: FamilyRow) =>
+  r.project === props.current && (r.id === props.id || r.childIds.includes(props.id));
+const stored = (r: FamilyRow) =>
   !r.busy &&
   (!!archived.value[r.project]?.includes(r.id) ||
-    (!!r.archivedAt && r.archivedAt >= r.updated && (restored.value[r.project]?.[r.id] ?? 0) < r.archivedAt));
+    (!!r.archivedAt &&
+      r.archivedAt >= r.ownUpdated &&
+      (restored.value[r.project]?.[r.id] ?? 0) < r.archivedAt));
 const archivedCount = computed(() => props.groups.reduce((n, g) => n + g.rows.filter(stored).length, 0));
 function archive(rows: ProjectRow[], remove: boolean) {
   const by = new Map<string, Set<string>>();
@@ -159,9 +163,7 @@ const sections = computed(() =>
       return [];
     const cap = 6 + (more.value[g.id] ?? 0);
     const visible =
-      term.value.length || shelf.value
-        ? rows
-        : rows.filter((r, i) => i < cap || r.busy || (r.project === props.current && r.id === props.id));
+      term.value.length || shelf.value ? rows : rows.filter((r, i) => i < cap || r.busy || currentRow(r));
     return [{ g, rows, visible, remaining: rows.length - visible.length }];
   }),
 );
@@ -272,7 +274,7 @@ defineExpose({ resetShelf });
             :key="r.project + r.id"
             :row="r"
             :group="label"
-            :active="r.project === current && r.id === id"
+            :active="currentRow(r)"
             :shelf="false"
             @select="emit('select', r.project, r.id)"
             @actions="emit('actions', r.project, r.id)"
@@ -346,7 +348,7 @@ defineExpose({ resetShelf });
             v-for="r in visible"
             :key="r.project + r.id"
             :row="r"
-            :active="r.project === current && r.id === id"
+            :active="currentRow(r)"
             :shelf="shelf"
             @select="emit('select', r.project, r.id)"
             @actions="emit('actions', r.project, r.id)"

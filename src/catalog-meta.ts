@@ -211,7 +211,7 @@ export class CatalogMetadata {
           Math.max(head.length, size - 128 * 1024),
           Math.min(128 * 1024, size - head.length),
         );
-        rows.push(...tail.toString('utf8').split('\n').slice(1));
+        for (const line of tail.toString('utf8').split('\n').slice(1)) rows.push(line);
       }
       for (const line of rows) {
         const e = entry(line);

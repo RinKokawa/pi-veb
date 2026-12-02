@@ -36,6 +36,7 @@ export interface ChatLine {
   result?: { key?: string; name: string; failed: boolean };
   thought?: boolean;
   model?: string;
+  provider?: string;
   usage?: RecordedUsage;
   compaction?: { tokens: number };
 }

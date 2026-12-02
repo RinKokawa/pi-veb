@@ -1,9 +1,10 @@
 import type { Library, ProjectRow, Project } from '../src/protocol';
 
+export type FamilyRow = ProjectRow & { ownUpdated: number; childIds: string[] };
 export type ProjectGroup = Project & {
   label: string;
   members: Project[];
-  rows: ProjectRow[];
+  rows: FamilyRow[];
   pinned: boolean;
 };
 export function projectGroups(lib: Library | null, all: ProjectRow[]): ProjectGroup[] {
@@ -32,7 +33,7 @@ export function projectGroups(lib: Library | null, all: ProjectRow[]): ProjectGr
   // Only explicit side/subagent relations are nested. Ordinary forks stay independent;
   // an orphan, ambiguous relation or cycle must never make a saved session disappear.
   const byId = new Map(all.map((r) => [r.project + ':' + r.id, r]));
-  const roots = new Map<string, ProjectRow>();
+  const roots = new Map<string, FamilyRow>();
   for (const r of all) {
     let p = r;
     const seen = new Set([r.id]);
@@ -46,7 +47,8 @@ export function projectGroups(lib: Library | null, all: ProjectRow[]): ProjectGr
       p = next;
     }
     const k = p.project + ':' + p.id;
-    const root = roots.get(k) ?? { ...p };
+    const root: FamilyRow = roots.get(k) ?? { ...p, ownUpdated: p.updated, childIds: [] };
+    if (p !== r) root.childIds.push(r.id);
     root.updated = Math.max(root.updated, r.updated);
     root.busy ||= r.busy;
     roots.set(k, root);

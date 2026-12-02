@@ -20,22 +20,32 @@ export function tailBranch(entries: FileEntry[]) {
 }
 export function recordedMeter(branch: SessionEntry[]): Meter {
   const out: Meter = { usage: null, context: null, model: null, thinking: '' };
+  const model = (p: unknown, m: unknown) =>
+    typeof p === 'string' &&
+    typeof m === 'string' &&
+    p.length > 0 &&
+    m.length > 0 &&
+    p.length < 120 &&
+    m.length < 180 &&
+    !/[\x00-\x1f]/.test(p + m)
+      ? `${p}/${m}`
+      : null;
   for (const e of branch) {
     if (e.type === 'compaction') {
       out.context = null;
       continue;
     }
     if (e.type === 'model_change') {
-      out.model = `${e.provider}/${e.modelId}`;
+      out.model = model(e.provider, e.modelId) ?? out.model;
       continue;
     }
     if (e.type === 'thinking_level_change') {
-      out.thinking = e.thinkingLevel;
+      if (/^(off|minimal|low|medium|high|xhigh|max)$/.test(e.thinkingLevel)) out.thinking = e.thinkingLevel;
       continue;
     }
-    if (e.type !== 'message' || e.message.role !== 'assistant') continue;
+    if (e.type !== 'message' || e.message?.role !== 'assistant') continue;
     const m = e.message;
-    if (m.provider && m.model) out.model = `${m.provider}/${m.model}`;
+    out.model = model(m.provider, m.model) ?? out.model;
     const v = m.usage;
     if (!v) continue;
     const u = (out.usage ??= { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 });
