@@ -7,7 +7,7 @@
 需要 **Node.js ≥ 22.19**；已测试 `@earendil-works/pi-coding-agent@1.7.0`。先在 Pi 终端用 `/login` 配置凭据，在 `/model` 中选择模型并保存为默认值。已配置的兼容服务也可通过 Pi 的 `models.json` 使用。
 
 ```sh
-pi install git:github.com/RinKokawa/pi-vue-desk
+pi install git:github.com/RinKokawa/pi-veb
 ```
 
 重启 Pi，或在当前终端执行 `/reload`，然后输入：
@@ -30,8 +30,8 @@ npm 包名为 `pi-veb`。**Git 安装不依赖 npm 上是否已发布此项目**
 ## 不开 Pi 终端，独立运行
 
 ```sh
-git clone https://github.com/RinKokawa/pi-vue-desk.git
-cd pi-vue-desk
+git clone https://github.com/RinKokawa/pi-veb.git
+cd pi-veb
 npm ci
 npm start -- --cwd "/path/to/your/project"
 ```
